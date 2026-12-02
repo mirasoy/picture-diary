@@ -101,6 +101,8 @@ async function api(path, opt) {
   let data = {};
   try { data = await r.json(); } catch (_) {}
   if (r.status === 401 && path !== "/api/login") { show("login"); throw new Error("로그인 필요"); }
+  // 서버가 "캐릭터 없음"으로 막으면, 화면이 옛 버전이어도 캐릭터 입력 화면으로 보냄
+  if (r.status === 403 && data.needCharacter && path !== "/api/profile") { boot(); throw new Error(data.error); }
   if (!r.ok) throw new Error(data.error || "오류 " + r.status);
   return data;
 }
