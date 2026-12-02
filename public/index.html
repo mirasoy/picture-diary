@@ -208,6 +208,17 @@ async function loadFeed() {
       t.appendChild(mk("span", "field", e.title));
       pg.appendChild(t);
       pg.appendChild(mk("div", "text", e.body));
+      if (e.author === myName) {
+        const del = mk("button", "", "삭제");
+        del.style.marginTop = "10px";
+        del.onclick = async () => {
+          if (!confirm(e.date + " 일기를 삭제할까? 되돌릴 수 없어.")) return;
+          del.disabled = true;
+          try { await api("/api/delete-entry", { method: "POST", body: JSON.stringify({ id: e.id }) }); loadFeed(); }
+          catch (err) { del.disabled = false; del.textContent = "실패: " + err.message; }
+        };
+        pg.appendChild(del);
+      }
       box.appendChild(pg);
     }
   } catch (e) { box.appendChild(mk("p", "err", e.message)); }

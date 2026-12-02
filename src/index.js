@@ -368,6 +368,19 @@ async function retryImage(req, env, user) {
   return json({ ok: true });
 }
 
+// 본인 일기만 삭제(그림 포함). 같은 날짜는 삭제 후 다시 쓸 수 있음.
+async function deleteEntry(req, env, user) {
+  const body = await req.json().catch(() => null);
+  const id = body && Number.isInteger(body.id) ? body.id : null;
+  if (id === null) return json({ error: "bad request" }, 400);
+  const row = await env.DB.prepare("SELECT id, img_key FROM entries WHERE id = ? AND user_id = ?").bind(id, user.id).first();
+  if (!row) return json({ error: "내 일기가 아니거나 없어" }, 404);
+  const stmts = [env.DB.prepare("DELETE FROM entries WHERE id = ? AND user_id = ?").bind(id, user.id)];
+  if (row.img_key) stmts.push(env.DB.prepare("DELETE FROM images WHERE key = ?").bind(row.img_key));
+  await env.DB.batch(stmts);
+  return json({ ok: true });
+}
+
 async function listEntries(env) {
   const { results } = await env.DB.prepare(
     "SELECT e.id, u.name AS author, e.date, e.title, e.body, e.weather, e.img_key FROM entries e JOIN users u ON u.id = e.user_id ORDER BY e.date DESC, e.id DESC LIMIT 60"
@@ -400,6 +413,7 @@ export default {
       if (p === "/api/chat" && req.method === "POST") return await chat(req, env, user);
       if (p === "/api/finish" && req.method === "POST") return await finish(req, env, user);
       if (p === "/api/retry-image" && req.method === "POST") return await retryImage(req, env, user);
+      if (p === "/api/delete-entry" && req.method === "POST") return await deleteEntry(req, env, user);
       if (p === "/api/entries" && req.method === "GET") return await listEntries(env);
       if (p.startsWith("/api/img/") && req.method === "GET") return await image(env, decodeURIComponent(p.slice(9)));
       return json({ error: "not found" }, 404);
