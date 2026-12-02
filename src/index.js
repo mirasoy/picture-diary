@@ -468,6 +468,11 @@ export default {
       if (!user) return json({ error: "unauthorized" }, 401);
       if (p === "/api/me" && req.method === "GET") return json({ name: user.name, character: user.character, maxCharacter: MAX_CHARACTER, today: todayKST() });
       if (p === "/api/profile" && req.method === "POST") return await updateProfile(req, env, user);
+      if (p === "/api/logout" && req.method === "POST") {
+        // 이 기기 세션만 삭제 (다른 기기는 유지)
+        await env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(await sha256(getCookie(req, "sid") || "")).run();
+        return json({ ok: true }, 200, { "set-cookie": "sid=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0" });
+      }
       if (p === "/api/chat" && req.method === "POST") return await chat(req, env, user);
       if (p === "/api/finish" && req.method === "POST") return await finish(req, env, user);
       if (p === "/api/retry-image" && req.method === "POST") return await retryImage(req, env, user);

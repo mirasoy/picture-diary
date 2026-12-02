@@ -83,6 +83,7 @@ input,textarea{font-family:inherit;font-size:22px;color:var(--ink);background:va
     <input id="p2" type="password" inputmode="numeric" placeholder="새 PIN 한 번 더" autocomplete="off" style="margin-top:8px">
     <div class="row"><button id="pps">PIN 변경</button></div>
     <div class="err" id="pe"></div>
+    <div class="row" style="margin-top:26px"><button id="lo">로그아웃</button></div>
   </div>
 </div>
 
@@ -230,6 +231,12 @@ $("pcs").onclick = async () => {
   try { await api("/api/profile", { method: "POST", body: JSON.stringify({ character: $("pc").value }) }); note("캐릭터 저장됨. 다음 일기 그림부터 반영돼.", false); }
   catch (e) { note(e.message, true); }
 };
+$("lo").onclick = async () => {
+  try { await api("/api/logout", { method: "POST" }); } catch (_) {}
+  msgs = [];
+  show("login");
+};
+
 $("pps").onclick = async () => {
   if ($("p1").value !== $("p2").value) { note("새 PIN 두 칸이 달라", true); return; }
   try {
