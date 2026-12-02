@@ -147,10 +147,12 @@ async function callClaude(env, system, messages, maxTokens) {
       "anthropic-version": "2023-06-01",
       "content-type": "application/json",
     },
-    body: JSON.stringify({ model: CLAUDE_MODEL, max_tokens: maxTokens, system, messages }),
+    // Haiku 5.5는 기본으로 사고(thinking)가 켜져 max_tokens를 잡아먹음 -> 끔
+    body: JSON.stringify({ model: CLAUDE_MODEL, max_tokens: maxTokens, thinking: { type: "disabled" }, system, messages }),
   });
   if (!res.ok) throw new Error("claude " + res.status + " " + (await res.text()).slice(0, 200));
   const data = await res.json();
+  if (data.stop_reason === "max_tokens") throw new Error("claude max_tokens (응답이 잘림)");
   return (data.content || []).filter((b) => b.type === "text").map((b) => b.text).join("").trim();
 }
 
@@ -167,7 +169,7 @@ async function makeDiaryText(env, messages) {
   let lastErr;
   for (let i = 0; i < 2; i++) {
     try {
-      return parseDiaryJson(await callClaude(env, FINISH_SYSTEM, messages, 600));
+      return parseDiaryJson(await callClaude(env, FINISH_SYSTEM, messages, 1000));
     } catch (e) {
       lastErr = e;
     }
@@ -333,7 +335,7 @@ async function chat(req, env, user) {
   const turnNote = `${dayNote}\n\n(지금은 사용자의 ${userTurns}번째 턴이다.)`;
   let reply;
   try {
-    reply = await callClaude(env, CHAT_SYSTEM + turnNote, msgs, 200);
+    reply = await callClaude(env, CHAT_SYSTEM + turnNote, msgs, 400);
   } catch (e) {
     return json({ error: "대화 생성 실패" }, 502);
   }
