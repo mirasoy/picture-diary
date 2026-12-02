@@ -12,3 +12,18 @@ run_worker_first = ["/api/*"]
 binding = "DB"
 database_name = "picture-diary-db"
 # database_id 는 비워둠: 배포 시 Cloudflare가 DB를 만들고 id를 채움
+
+# 두 번째 그룹용 환경(같은 코드, 다른 Worker/DB).
+# Cloudflare에서 Worker를 새로 만들 때 배포 명령을 `npx wrangler deploy --env group2` 로 지정.
+# 환경 설정은 상위 설정을 상속하지 않아서 assets와 D1 바인딩을 다시 선언함.
+[env.group2]
+name = "picture-diary2"
+
+[env.group2.assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = ["/api/*"]
+
+[[env.group2.d1_databases]]
+binding = "DB"
+database_name = "picture-diary-db2"
