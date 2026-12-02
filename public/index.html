@@ -81,10 +81,10 @@ input,textarea{font-family:inherit;font-size:22px;color:var(--ink);background:va
 
 <script>
 const $ = (id) => document.getElementById(id);
-const GREETING = "오늘 뭐 했어?";
 let msgs = [];       // 서버로 보내는 대화 (고정 인사말 제외)
 let busy = false;
 let myName = "";
+let todayStr = "";
 
 async function api(path, opt) {
   const r = await fetch(path, Object.assign({ headers: { "content-type": "application/json" } }, opt));
@@ -108,17 +108,28 @@ function bubble(text, me) {
   d.scrollIntoView({ block: "end" });
 }
 
+// 오늘 -> "오늘 뭐 했어?", 어제 -> "어제 뭐 했어?", 그 외 -> "11월 30일에 뭐 했어?"
+function greeting(d) {
+  if (d === todayStr) return "오늘 뭐 했어?";
+  if (d === new Date(Date.parse(todayStr) - 86400000).toISOString().slice(0, 10)) return "어제 뭐 했어?";
+  const [, m, day] = d.split("-").map(Number);
+  return m + "월 " + day + "일에 뭐 했어?";
+}
+
 function resetChat() {
   msgs = [];
+  $("dt").disabled = false;
   $("log").textContent = "";
   $("inbox").classList.remove("hidden");
-  bubble(GREETING, false);
+  bubble(greeting($("dt").value || todayStr), false);
 }
+$("dt").onchange = () => { if (!msgs.length && $("dt").value) resetChat(); };
 
 async function boot() {
   try {
     const me = await api("/api/me");
     myName = me.name;
+    todayStr = me.today;
     $("pc").value = me.character || "";
     const dt = $("dt");
     dt.value = me.today;
@@ -144,6 +155,7 @@ $("send").onclick = async () => {
   busy = true; $("send").disabled = true; $("ce").textContent = "";
   $("tx").value = "";
   bubble(text, true);
+  $("dt").disabled = true; // 대화 중에는 날짜 고정
   msgs.push({ role: "user", content: text });
   try {
     const r = await api("/api/chat", { method: "POST", body: JSON.stringify({ date: $("dt").value, messages: msgs }) });
@@ -153,6 +165,7 @@ $("send").onclick = async () => {
       const f = await api("/api/finish", { method: "POST", body: JSON.stringify({ date: $("dt").value, messages: msgs }) });
       bubble(f.imageFailed ? "글은 저장했는데 그림은 실패했어. (" + (f.imageError || "원인 불명") + ") 일기장 탭에서 다시 그릴 수 있어." : "다 됐어. 일기장 탭에서 봐.", false);
       msgs = [];
+      $("dt").disabled = false;
     } else {
       msgs.push({ role: "assistant", content: r.reply });
       bubble(r.reply, false);
@@ -160,6 +173,7 @@ $("send").onclick = async () => {
   } catch (e) {
     $("ce").textContent = e.message;
     if (!msgs.length || msgs[msgs.length - 1].role === "user") { /* 같은 답을 다시 보내려면 다시 입력 */ msgs.pop(); }
+    if (!msgs.length) $("dt").disabled = false;
     $("inbox").classList.remove("hidden");
   } finally { busy = false; $("send").disabled = false; }
 };

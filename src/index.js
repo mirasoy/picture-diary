@@ -110,6 +110,15 @@ function validDate(d) {
   return d >= min;
 }
 
+// 일기 대상 날짜를 대화에서 부를 표현: 오늘 / 어제 / N월 N일
+function dateLabel(d) {
+  const t = todayKST();
+  if (d === t) return "오늘";
+  if (d === new Date(Date.parse(t) - 86400000).toISOString().slice(0, 10)) return "어제";
+  const [, m, day] = d.split("-").map(Number);
+  return `${m}월 ${day}일`;
+}
+
 function cleanMessages(msgs) {
   if (!Array.isArray(msgs) || msgs.length === 0 || msgs.length > 8) return null;
   const out = [];
@@ -310,9 +319,11 @@ async function chat(req, env, user) {
   const msgs = body && cleanMessages(body.messages);
   if (!msgs) return json({ error: "bad request" }, 400);
   const userTurns = msgs.filter((m) => m.role === "user").length;
+  if (body.date !== undefined && !validDate(body.date)) return json({ error: "bad request" }, 400);
   if (userTurns >= MAX_USER_TURNS) return json({ done: true });
   if (!(await bumpUsage(env, user.id))) return json({ error: "오늘 호출 한도 초과" }, 429);
-  const turnNote = `\n\n(지금은 사용자의 ${userTurns}번째 턴이다.)`;
+  const dayNote = body.date ? `\n(일기로 남길 날짜는 ${dateLabel(body.date)}이다. 사용자가 말하지 않았다면 '오늘'이라고 단정하지 말고, 날짜를 가리킬 때는 "${dateLabel(body.date)}"이라고 부른다.)` : "";
+  const turnNote = `${dayNote}\n\n(지금은 사용자의 ${userTurns}번째 턴이다.)`;
   let reply;
   try {
     reply = await callClaude(env, CHAT_SYSTEM + turnNote, msgs, 200);
