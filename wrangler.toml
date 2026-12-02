@@ -12,7 +12,3 @@ run_worker_first = ["/api/*"]
 binding = "DB"
 database_name = "picture-diary-db"
 # database_id 는 비워둠: 배포 시 Cloudflare가 DB를 만들고 id를 채움
-
-[[r2_buckets]]
-binding = "IMG"
-bucket_name = "picture-diary-img"

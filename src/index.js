@@ -34,6 +34,25 @@ const FINISH_SYSTEM = `너는 대화 내용을 초등학교 1~2학년이 쓴 것
 - 출력은 아래 JSON 하나만. 다른 말, 코드블록 금지.
 {"title":"...","text":"...","scene":"..."}`;
 
+// ---------- 스키마 (배포 명령에 의존하지 않도록 첫 요청 때 자동 생성) ----------
+const SCHEMA = [
+  "CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE, salt TEXT NOT NULL, pin_hash TEXT NOT NULL, character TEXT NOT NULL DEFAULT '', fail_count INTEGER NOT NULL DEFAULT 0, locked_until INTEGER NOT NULL DEFAULT 0)",
+  "CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL, expires INTEGER NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS entries (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, date TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, weather TEXT NOT NULL DEFAULT '', img_key TEXT NOT NULL DEFAULT '', created INTEGER NOT NULL, UNIQUE (user_id, date))",
+  "CREATE TABLE IF NOT EXISTS usage (user_id INTEGER NOT NULL, day TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (user_id, day))",
+  "CREATE TABLE IF NOT EXISTS images (key TEXT PRIMARY KEY, data TEXT NOT NULL, created INTEGER NOT NULL)",
+];
+let schemaReady = null;
+function ensureSchema(env) {
+  if (!schemaReady) {
+    schemaReady = env.DB.batch(SCHEMA.map((q) => env.DB.prepare(q))).catch((e) => {
+      schemaReady = null; // 실패하면 다음 요청에서 재시도
+      throw e;
+    });
+  }
+  return schemaReady;
+}
+
 // ---------- 유틸 ----------
 const json = (obj, status = 200, headers = {}) =>
   new Response(JSON.stringify(obj), {
@@ -153,7 +172,7 @@ async function makeImage(env, scene, character) {
       size: "1024x1024",
       quality: "low",
       output_format: "jpeg",
-      output_compression: 70, // Workers 무료 플랜 CPU 10ms 한도 때문에 base64 크기를 줄임
+      output_compression: 70, // D1 행 크기(2MB)와 용량을 아끼려고 JPEG로 압축
       n: 1,
     }),
   });
@@ -161,10 +180,7 @@ async function makeImage(env, scene, character) {
   const data = await res.json();
   const b64 = data.data && data.data[0] && data.data[0].b64_json;
   if (!b64) throw new Error("image empty");
-  const bin = atob(b64);
-  const bytes = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-  return bytes;
+  return b64;
 }
 
 // 구름량(%) -> 0~10 척도로 환산해 맑음(0~5) / 구름많음(6~8) / 흐림(9~10). 비/눈은 강수량 우선.
@@ -283,7 +299,7 @@ async function finish(req, env, user) {
   let imgKey = "";
   if (imgResult.b) {
     imgKey = `${user.id}/${body.date}-${randomToken().slice(0, 8)}.jpg`;
-    await env.IMG.put(imgKey, imgResult.b, { httpMetadata: { contentType: "image/jpeg" } });
+    await env.DB.prepare("INSERT INTO images (key, data, created) VALUES (?, ?, ?)").bind(imgKey, imgResult.b, nowSec()).run();
   }
   // 그림 실패 시에도 글은 저장 (img_key 빈 값). 재생성은 아직 미구현.
   try {
@@ -307,9 +323,12 @@ async function listEntries(env) {
 
 async function image(env, key) {
   if (!/^\d+\/\d{4}-\d{2}-\d{2}-[0-9a-f]{8}\.jpg$/.test(key)) return new Response("not found", { status: 404 });
-  const obj = await env.IMG.get(key);
-  if (!obj) return new Response("not found", { status: 404 });
-  return new Response(obj.body, { headers: { "content-type": "image/jpeg", "cache-control": "private, max-age=86400" } });
+  const row = await env.DB.prepare("SELECT data FROM images WHERE key = ?").bind(key).first();
+  if (!row) return new Response("not found", { status: 404 });
+  const bin = atob(row.data);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new Response(bytes, { headers: { "content-type": "image/jpeg", "cache-control": "private, max-age=86400" } });
 }
 
 export default {
@@ -318,6 +337,7 @@ export default {
     const p = url.pathname;
     if (!p.startsWith("/api/")) return env.ASSETS.fetch(req);
     try {
+      await ensureSchema(env);
       if (p === "/api/login" && req.method === "POST") return await login(req, env);
       if (p === "/api/admin/user" && req.method === "POST") return await adminUser(req, env);
       const user = await authUser(req, env);

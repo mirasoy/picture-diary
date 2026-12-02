@@ -2,8 +2,7 @@
   "name": "picture-diary",
   "private": true,
   "scripts": {
-    "db:migrations:apply": "wrangler d1 migrations apply DB --remote",
-    "deploy": "npm run db:migrations:apply && wrangler deploy"
+    "deploy": "wrangler deploy"
   },
   "devDependencies": {
     "wrangler": "^4"
