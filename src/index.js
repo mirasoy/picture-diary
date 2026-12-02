@@ -219,24 +219,30 @@ async function getWeather(date) {
 }
 
 // ---------- 핸들러 ----------
+// PIN 검사 + 실패 누적/잠금. 반환: "ok" | "bad" | "locked"
+async function checkPin(env, u, pin) {
+  if (u.locked_until > nowSec()) return "locked";
+  if (safeEqual(await sha256(u.salt + pin), u.pin_hash)) {
+    if (u.fail_count) await env.DB.prepare("UPDATE users SET fail_count = 0 WHERE id = ?").bind(u.id).run();
+    return "ok";
+  }
+  const fc = u.fail_count + 1;
+  if (fc >= LOCK_AFTER_FAILS) {
+    await env.DB.prepare("UPDATE users SET fail_count = 0, locked_until = ? WHERE id = ?").bind(nowSec() + LOCK_SECONDS, u.id).run();
+  } else {
+    await env.DB.prepare("UPDATE users SET fail_count = ? WHERE id = ?").bind(fc, u.id).run();
+  }
+  return "bad";
+}
+
 async function login(req, env) {
   const body = await req.json().catch(() => null);
   if (!body || typeof body.name !== "string" || typeof body.pin !== "string") return json({ error: "bad request" }, 400);
   const u = await env.DB.prepare("SELECT * FROM users WHERE name = ?").bind(body.name.trim()).first();
-  const fail = () => json({ error: "이름이나 PIN이 달라" }, 401);
-  if (!u) return fail();
-  if (u.locked_until > nowSec()) return json({ error: "잠시 잠김. 나중에 다시 해봐" }, 429);
-  const ok = safeEqual(await sha256(u.salt + body.pin), u.pin_hash);
-  if (!ok) {
-    const fc = u.fail_count + 1;
-    if (fc >= LOCK_AFTER_FAILS) {
-      await env.DB.prepare("UPDATE users SET fail_count = 0, locked_until = ? WHERE id = ?").bind(nowSec() + LOCK_SECONDS, u.id).run();
-    } else {
-      await env.DB.prepare("UPDATE users SET fail_count = ? WHERE id = ?").bind(fc, u.id).run();
-    }
-    return fail();
-  }
-  await env.DB.prepare("UPDATE users SET fail_count = 0 WHERE id = ?").bind(u.id).run();
+  if (!u) return json({ error: "이름이나 PIN이 달라" }, 401);
+  const r = await checkPin(env, u, body.pin);
+  if (r === "locked") return json({ error: "잠시 잠김. 나중에 다시 해봐" }, 429);
+  if (r === "bad") return json({ error: "이름이나 PIN이 달라" }, 401);
   const token = randomToken();
   await env.DB.prepare("INSERT INTO sessions (token_hash, user_id, expires) VALUES (?, ?, ?)")
     .bind(await sha256(token), u.id, nowSec() + SESSION_DAYS * 86400)
@@ -244,6 +250,37 @@ async function login(req, env) {
   return json({ name: u.name }, 200, {
     "set-cookie": `sid=${token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${SESSION_DAYS * 86400}`,
   });
+}
+
+// 내 정보 변경: 캐릭터 설명은 세션만으로, PIN 변경은 현재 PIN 필요. PIN을 바꾸면 다른 기기 세션은 모두 로그아웃.
+async function updateProfile(req, env, user) {
+  const b = await req.json().catch(() => null);
+  if (!b || typeof b !== "object") return json({ error: "bad request" }, 400);
+  const wantsChar = typeof b.character === "string";
+  const wantsPin = typeof b.newPin === "string" && b.newPin !== "";
+  if (!wantsChar && !wantsPin) return json({ error: "바꿀 내용이 없어" }, 400);
+
+  let character = null;
+  if (wantsChar) {
+    character = b.character.replace(/[\u0000-\u001f\u007f]/g, " ").trim();
+    if (character.length > 200) return json({ error: "캐릭터 설명은 200자 이내로 써줘" }, 400);
+  }
+  if (wantsPin && !/^\d{4,6}$/.test(b.newPin)) return json({ error: "새 PIN은 숫자 4~6자리" }, 400);
+
+  if (wantsPin) {
+    const u = await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(user.id).first();
+    const r = await checkPin(env, u, typeof b.currentPin === "string" ? b.currentPin : "");
+    if (r === "locked") return json({ error: "잠시 잠김. 나중에 다시 해봐" }, 429);
+    if (r === "bad") return json({ error: "현재 PIN이 달라" }, 401);
+    const salt = randomToken().slice(0, 32);
+    await env.DB.prepare("UPDATE users SET salt = ?, pin_hash = ? WHERE id = ?").bind(salt, await sha256(salt + b.newPin), user.id).run();
+    const cur = getCookie(req, "sid");
+    await env.DB.prepare("DELETE FROM sessions WHERE user_id = ? AND token_hash != ?").bind(user.id, await sha256(cur || "")).run();
+  }
+  if (wantsChar) {
+    await env.DB.prepare("UPDATE users SET character = ? WHERE id = ?").bind(character, user.id).run();
+  }
+  return json({ ok: true });
 }
 
 // 관리자: 계정 생성/수정(이름이 같으면 PIN과 캐릭터 설명을 덮어쓰고 잠금 해제). 휴대폰 /admin.html 에서 호출.
@@ -409,7 +446,8 @@ export default {
       if (p === "/api/admin/user" && req.method === "POST") return await adminUser(req, env);
       const user = await authUser(req, env);
       if (!user) return json({ error: "unauthorized" }, 401);
-      if (p === "/api/me" && req.method === "GET") return json({ name: user.name, today: todayKST() });
+      if (p === "/api/me" && req.method === "GET") return json({ name: user.name, character: user.character, today: todayKST() });
+      if (p === "/api/profile" && req.method === "POST") return await updateProfile(req, env, user);
       if (p === "/api/chat" && req.method === "POST") return await chat(req, env, user);
       if (p === "/api/finish" && req.method === "POST") return await finish(req, env, user);
       if (p === "/api/retry-image" && req.method === "POST") return await retryImage(req, env, user);
