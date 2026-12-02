@@ -160,7 +160,8 @@ function parseDiaryJson(raw) {
   const s = raw.indexOf("{");
   const e = raw.lastIndexOf("}");
   if (s < 0 || e <= s) throw new Error("no json");
-  const o = JSON.parse(raw.slice(s, e + 1));
+  // 문자열 안의 줄바꿈 같은 제어문자는 JSON.parse가 거부하므로 공백으로 치환
+  const o = JSON.parse(raw.slice(s, e + 1).replace(/[\u0000-\u001f]/g, " "));
   if (![o.title, o.text, o.scene].every((v) => typeof v === "string" && v.trim())) throw new Error("bad fields");
   return { title: o.title.trim().slice(0, 30), text: o.text.trim().slice(0, 600), scene: o.scene.trim().slice(0, 400) };
 }
@@ -168,10 +169,13 @@ function parseDiaryJson(raw) {
 async function makeDiaryText(env, messages) {
   let lastErr;
   for (let i = 0; i < 2; i++) {
+    let raw = "";
     try {
-      return parseDiaryJson(await callClaude(env, FINISH_SYSTEM, messages, 1000));
+      raw = await callClaude(env, FINISH_SYSTEM, messages, 1000);
+      return parseDiaryJson(raw);
     } catch (e) {
       lastErr = e;
+      console.error("diary attempt", i + 1, "failed:", String(e.message).slice(0, 300), "| raw:", raw.slice(0, 300));
     }
   }
   throw lastErr;
@@ -337,7 +341,8 @@ async function chat(req, env, user) {
   try {
     reply = await callClaude(env, CHAT_SYSTEM + turnNote, msgs, 400);
   } catch (e) {
-    return json({ error: "대화 생성 실패" }, 502);
+    console.error("chat failed:", String(e.message).slice(0, 300));
+    return json({ error: "대화 생성 실패 (" + String(e.message).slice(0, 100) + ")" }, 502);
   }
   if (userTurns >= 2 && reply.includes("[READY]")) return json({ done: true });
   return json({ done: false, reply: reply.replace("[READY]", "").trim() || "그다음엔 어땠어?" });
@@ -356,7 +361,7 @@ async function finish(req, env, user) {
   try {
     diary = await makeDiaryText(env, msgs);
   } catch (e) {
-    return json({ error: "일기 생성 실패" }, 502);
+    return json({ error: "일기 생성 실패 (" + String(e.message).slice(0, 100) + ")" }, 502);
   }
 
   // 날씨와 그림은 서로 독립이라 동시에 요청
