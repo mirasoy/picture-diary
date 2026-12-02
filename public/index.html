@@ -71,6 +71,7 @@ const $ = (id) => document.getElementById(id);
 const GREETING = "오늘 뭐 했어?";
 let msgs = [];       // 서버로 보내는 대화 (고정 인사말 제외)
 let busy = false;
+let myName = "";
 
 async function api(path, opt) {
   const r = await fetch(path, Object.assign({ headers: { "content-type": "application/json" } }, opt));
@@ -104,6 +105,7 @@ function resetChat() {
 async function boot() {
   try {
     const me = await api("/api/me");
+    myName = me.name;
     const dt = $("dt");
     dt.value = me.today;
     dt.max = me.today;
@@ -135,7 +137,7 @@ $("send").onclick = async () => {
       $("inbox").classList.add("hidden");
       bubble("좋아, 일기 쓰고 그림 그릴게. 1분쯤 걸려.", false);
       const f = await api("/api/finish", { method: "POST", body: JSON.stringify({ date: $("dt").value, messages: msgs }) });
-      bubble(f.imageFailed ? "글은 저장했는데 그림은 실패했어." : "다 됐어. 일기장 탭에서 봐.", false);
+      bubble(f.imageFailed ? "글은 저장했는데 그림은 실패했어. (" + (f.imageError || "원인 불명") + ") 일기장 탭에서 다시 그릴 수 있어." : "다 됐어. 일기장 탭에서 봐.", false);
       msgs = [];
     } else {
       msgs.push({ role: "assistant", content: r.reply });
@@ -191,6 +193,14 @@ async function loadFeed() {
         im.src = "/api/img/" + e.img_key;
         im.alt = "";
         dr.appendChild(im);
+      } else if (e.author === myName) {
+        const b = mk("button", "", "그림 다시 그리기");
+        b.onclick = async () => {
+          b.disabled = true; b.textContent = "그리는 중... (1분쯤)";
+          try { await api("/api/retry-image", { method: "POST", body: JSON.stringify({ date: e.date }) }); loadFeed(); }
+          catch (err) { b.disabled = false; b.textContent = "실패: " + err.message + " (다시 누르기)"; }
+        };
+        dr.appendChild(b);
       }
       pg.appendChild(dr);
       const t = mk("div", "title");

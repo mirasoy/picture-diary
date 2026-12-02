@@ -45,7 +45,9 @@ const SCHEMA = [
 let schemaReady = null;
 function ensureSchema(env) {
   if (!schemaReady) {
-    schemaReady = env.DB.batch(SCHEMA.map((q) => env.DB.prepare(q))).catch((e) => {
+    schemaReady = env.DB.batch(SCHEMA.map((q) => env.DB.prepare(q)))
+      .then(() => env.DB.prepare("ALTER TABLE entries ADD COLUMN scene TEXT NOT NULL DEFAULT ''").run().catch(() => {})) // 이미 있으면 무시
+      .catch((e) => {
       schemaReady = null; // 실패하면 다음 요청에서 재시도
       throw e;
     });
@@ -176,7 +178,16 @@ async function makeImage(env, scene, character) {
       n: 1,
     }),
   });
-  if (!res.ok) throw new Error("image " + res.status + " " + (await res.text()).slice(0, 200));
+  if (!res.ok) {
+    const raw = (await res.text()).replace(/sk-[\w*.\-]+/g, "sk-***");
+    let code = "";
+    try {
+      const j = JSON.parse(raw);
+      code = (j.error && (j.error.code || j.error.type)) || "";
+    } catch (_) {}
+    console.error("image api error", res.status, raw.slice(0, 500));
+    throw new Error(`image ${res.status} ${code}`.trim());
+  }
   const data = await res.json();
   const b64 = data.data && data.data[0] && data.data[0].b64_json;
   if (!b64) throw new Error("image empty");
@@ -297,21 +308,64 @@ async function finish(req, env, user) {
   ]);
 
   let imgKey = "";
+  let imageError = "";
   if (imgResult.b) {
-    imgKey = `${user.id}/${body.date}-${randomToken().slice(0, 8)}.jpg`;
-    await env.DB.prepare("INSERT INTO images (key, data, created) VALUES (?, ?, ?)").bind(imgKey, imgResult.b, nowSec()).run();
+    imgKey = await saveImage(env, user.id, body.date, imgResult.b);
+  } else {
+    imageError = String((imgResult.e && imgResult.e.message) || "image error").slice(0, 120);
+    console.error("image failed:", imageError);
   }
   // 그림 실패 시에도 글은 저장 (img_key 빈 값). 재생성은 아직 미구현.
   try {
     await env.DB.prepare(
-      "INSERT INTO entries (user_id, date, title, body, weather, img_key, created) VALUES (?, ?, ?, ?, ?, ?, ?)"
+      "INSERT INTO entries (user_id, date, title, body, weather, img_key, created, scene) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
     )
-      .bind(user.id, body.date, diary.title, diary.text, weather, imgKey, nowSec())
+      .bind(user.id, body.date, diary.title, diary.text, weather, imgKey, nowSec(), diary.scene)
       .run();
   } catch (e) {
     return json({ error: "이 날짜 일기는 이미 있어" }, 409); // 동시 요청으로 UNIQUE 충돌
   }
-  return json({ ok: true, imageFailed: !imgKey });
+  return json({ ok: true, imageFailed: !imgKey, imageError });
+}
+
+async function saveImage(env, userId, date, b64) {
+  const key = `${userId}/${date}-${randomToken().slice(0, 8)}.jpg`;
+  await env.DB.prepare("INSERT INTO images (key, data, created) VALUES (?, ?, ?)").bind(key, b64, nowSec()).run();
+  return key;
+}
+
+// 그림이 실패한 본인 일기의 그림만 다시 그림
+async function retryImage(req, env, user) {
+  const body = await req.json().catch(() => null);
+  if (!body || !/^\d{4}-\d{2}-\d{2}$/.test(body.date || "")) return json({ error: "bad request" }, 400);
+  const row = await env.DB.prepare("SELECT id, body, scene, img_key FROM entries WHERE user_id = ? AND date = ?").bind(user.id, body.date).first();
+  if (!row) return json({ error: "일기가 없어" }, 404);
+  if (row.img_key) return json({ error: "이미 그림이 있어" }, 409);
+  if (!(await bumpUsage(env, user.id))) return json({ error: "오늘 호출 한도 초과" }, 429);
+  let scene = row.scene;
+  if (!scene) {
+    try {
+      scene = (
+        await callClaude(
+          env,
+          "아래 일기 본문에 나온 사실만 그림 장면 한두 문장으로 영어로 묘사해라. 사람이 나오면 'the woman'으로 쓰고 외모는 쓰지 않는다. 글자, 말풍선, 날짜, diary 단어 금지. 설명 없이 장면 문장만 출력.",
+          [{ role: "user", content: row.body }],
+          200
+        )
+      ).slice(0, 400);
+    } catch (e) {
+      return json({ error: "장면 생성 실패" }, 502);
+    }
+  }
+  let b64;
+  try {
+    b64 = await makeImage(env, scene, user.character);
+  } catch (e) {
+    return json({ error: String(e.message).slice(0, 120) }, 502);
+  }
+  const key = await saveImage(env, user.id, body.date, b64);
+  await env.DB.prepare("UPDATE entries SET img_key = ?, scene = ? WHERE id = ?").bind(key, scene, row.id).run();
+  return json({ ok: true });
 }
 
 async function listEntries(env) {
@@ -345,6 +399,7 @@ export default {
       if (p === "/api/me" && req.method === "GET") return json({ name: user.name, today: todayKST() });
       if (p === "/api/chat" && req.method === "POST") return await chat(req, env, user);
       if (p === "/api/finish" && req.method === "POST") return await finish(req, env, user);
+      if (p === "/api/retry-image" && req.method === "POST") return await retryImage(req, env, user);
       if (p === "/api/entries" && req.method === "GET") return await listEntries(env);
       if (p.startsWith("/api/img/") && req.method === "GET") return await image(env, decodeURIComponent(p.slice(9)));
       return json({ error: "not found" }, 404);
