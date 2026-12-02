@@ -44,6 +44,15 @@ input,textarea{font-family:inherit;font-size:22px;color:var(--ink);background:va
   <div class="err" id="le"></div>
 </section>
 
+<section id="onboard" class="hidden">
+  <h2 style="margin-top:0">먼저 하나만!</h2>
+  <p>그림에 나올 내 캐릭터를 알려줘. 이게 있어야 일기를 쓸 수 있어.<br>예: 뱅헤어에 긴 머리의 여자</p>
+  <textarea id="oc" rows="3"></textarea>
+  <div class="lb" style="text-align:right"><span id="ocn">0</span> / <span class="mx">80</span></div>
+  <div class="row"><button id="ocs">저장하고 시작</button></div>
+  <div class="err" id="oce"></div>
+</section>
+
 <section id="app" class="hidden">
   <div class="tabs">
     <button id="t1" class="on">쓰기</button>
@@ -64,8 +73,9 @@ input,textarea{font-family:inherit;font-size:22px;color:var(--ink);background:va
   <div id="v2" class="hidden"></div>
 
   <div id="v3" class="hidden">
-    <p class="lb">그림에 나올 내 캐릭터 (200자 이내)</p>
-    <textarea id="pc" rows="3" maxlength="200"></textarea>
+    <p class="lb">그림에 나올 내 캐릭터</p>
+    <textarea id="pc" rows="3"></textarea>
+    <div class="lb" style="text-align:right"><span id="pcn">0</span> / <span class="mx">80</span></div>
     <div class="row"><button id="pcs">캐릭터 저장</button></div>
     <p class="lb" style="margin-top:26px">PIN 바꾸기 (바꾸면 다른 기기는 로그아웃돼)</p>
     <input id="p0" type="password" inputmode="numeric" placeholder="현재 PIN" autocomplete="off">
@@ -97,8 +107,18 @@ async function api(path, opt) {
 
 function show(which) {
   $("login").classList.toggle("hidden", which !== "login");
+  $("onboard").classList.toggle("hidden", which !== "onboard");
   $("app").classList.toggle("hidden", which !== "app");
 }
+
+// 글자수 상한(서버 값 maxCharacter를 받아 적용) + 카운터
+let maxChar = 80;
+function bindCounter(taId, cntId) {
+  const ta = $(taId), c = $(cntId);
+  const upd = () => { if (ta.value.length > maxChar) ta.value = ta.value.slice(0, maxChar); c.textContent = ta.value.length; };
+  ta.oninput = upd; upd();
+}
+function applyMax(n) { maxChar = n; document.querySelectorAll(".mx").forEach((e) => (e.textContent = n)); }
 
 function bubble(text, me) {
   const d = document.createElement("div");
@@ -130,11 +150,15 @@ async function boot() {
     const me = await api("/api/me");
     myName = me.name;
     todayStr = me.today;
+    applyMax(me.maxCharacter || 80);
     $("pc").value = me.character || "";
+    bindCounter("pc", "pcn");
+    bindCounter("oc", "ocn");
     const dt = $("dt");
     dt.value = me.today;
     dt.max = me.today;
     dt.min = new Date(Date.parse(me.today) - 30 * 86400000).toISOString().slice(0, 10);
+    if (!me.character) { show("onboard"); return; }
     show("app");
     resetChat();
   } catch (_) { show("login"); }
@@ -192,6 +216,12 @@ function tab(n) {
 $("t1").onclick = () => tab(1);
 $("t2").onclick = () => tab(2);
 $("t3").onclick = () => tab(3);
+
+$("ocs").onclick = async () => {
+  $("oce").textContent = "";
+  try { await api("/api/profile", { method: "POST", body: JSON.stringify({ character: $("oc").value }) }); boot(); }
+  catch (e) { $("oce").textContent = e.message; }
+};
 
 function note(msg, bad) { const e = $("pe"); e.style.color = bad ? "" : "#3d6b45"; e.textContent = msg; }
 $("pcs").onclick = async () => {

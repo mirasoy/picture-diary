@@ -7,6 +7,8 @@ const SEOUL = { lat: 37.5665, lon: 126.978 };
 const DAILY_CALL_CAP = 30;
 const MAX_USER_TURNS = 3; // 첫 답 + 꼬리질문 답 2번
 const MAX_MSG_CHARS = 1000;
+const MAX_CHARACTER = 80; // 캐릭터 설명 글자수 상한(프롬프트에 그대로 들어가므로 짧게)
+const MIN_CHARACTER = 2;
 const SESSION_DAYS = 30;
 const LOCK_AFTER_FAILS = 5;
 const LOCK_SECONDS = 15 * 60;
@@ -109,6 +111,8 @@ function validDate(d) {
   const min = new Date(Date.parse(t) - 30 * 86400 * 1000).toISOString().slice(0, 10);
   return d >= min;
 }
+
+const needCharacter = () => json({ error: "먼저 내 캐릭터를 설정해줘", needCharacter: true }, 403);
 
 // 일기 대상 날짜를 대화에서 부를 표현: 오늘 / 어제 / N월 N일
 function dateLabel(d) {
@@ -272,7 +276,8 @@ async function updateProfile(req, env, user) {
   let character = null;
   if (wantsChar) {
     character = b.character.replace(/[\u0000-\u001f\u007f]/g, " ").trim();
-    if (character.length > 200) return json({ error: "캐릭터 설명은 200자 이내로 써줘" }, 400);
+    if (character.length < MIN_CHARACTER) return json({ error: "캐릭터를 한 줄이라도 써줘" }, 400);
+    if (character.length > MAX_CHARACTER) return json({ error: `캐릭터 설명은 ${MAX_CHARACTER}자 이내로 써줘` }, 400);
   }
   if (wantsPin && !/^\d{4,6}$/.test(b.newPin)) return json({ error: "새 PIN은 숫자 4~6자리" }, 400);
 
@@ -301,7 +306,8 @@ async function adminUser(req, env) {
   const b = await req.json().catch(() => null);
   const name = b && typeof b.name === "string" ? b.name.trim() : "";
   const pin = b && typeof b.pin === "string" ? b.pin : "";
-  const character = b && typeof b.character === "string" ? b.character.trim().slice(0, 200) : "";
+  const character = b && typeof b.character === "string" ? b.character.replace(/[\u0000-\u001f\u007f]/g, " ").trim() : "";
+  if (character.length > MAX_CHARACTER) return json({ error: `캐릭터 설명은 ${MAX_CHARACTER}자 이내` }, 400);
   if (!name || name.length > 20 || !/^\d{4,6}$/.test(pin)) return json({ error: "이름(20자 이내)과 PIN(숫자 4~6자리) 확인" }, 400);
   const salt = randomToken().slice(0, 32);
   const hash = await sha256(salt + pin);
@@ -318,6 +324,7 @@ async function chat(req, env, user) {
   const body = await req.json().catch(() => null);
   const msgs = body && cleanMessages(body.messages);
   if (!msgs) return json({ error: "bad request" }, 400);
+  if (!user.character) return needCharacter();
   const userTurns = msgs.filter((m) => m.role === "user").length;
   if (body.date !== undefined && !validDate(body.date)) return json({ error: "bad request" }, 400);
   if (userTurns >= MAX_USER_TURNS) return json({ done: true });
@@ -338,6 +345,7 @@ async function finish(req, env, user) {
   const body = await req.json().catch(() => null);
   const msgs = body && cleanMessages(body.messages);
   if (!msgs || !validDate(body.date)) return json({ error: "bad request" }, 400);
+  if (!user.character) return needCharacter();
   const exists = await env.DB.prepare("SELECT id FROM entries WHERE user_id = ? AND date = ?").bind(user.id, body.date).first();
   if (exists) return json({ error: "이 날짜 일기는 이미 있어" }, 409);
   if (!(await bumpUsage(env, user.id))) return json({ error: "오늘 호출 한도 초과" }, 429);
@@ -386,6 +394,7 @@ async function saveImage(env, userId, date, b64) {
 async function retryImage(req, env, user) {
   const body = await req.json().catch(() => null);
   if (!body || !/^\d{4}-\d{2}-\d{2}$/.test(body.date || "")) return json({ error: "bad request" }, 400);
+  if (!user.character) return needCharacter();
   const row = await env.DB.prepare("SELECT id, body, scene, img_key FROM entries WHERE user_id = ? AND date = ?").bind(user.id, body.date).first();
   if (!row) return json({ error: "일기가 없어" }, 404);
   if (row.img_key) return json({ error: "이미 그림이 있어" }, 409);
@@ -457,7 +466,7 @@ export default {
       if (p === "/api/admin/user" && req.method === "POST") return await adminUser(req, env);
       const user = await authUser(req, env);
       if (!user) return json({ error: "unauthorized" }, 401);
-      if (p === "/api/me" && req.method === "GET") return json({ name: user.name, character: user.character, today: todayKST() });
+      if (p === "/api/me" && req.method === "GET") return json({ name: user.name, character: user.character, maxCharacter: MAX_CHARACTER, today: todayKST() });
       if (p === "/api/profile" && req.method === "POST") return await updateProfile(req, env, user);
       if (p === "/api/chat" && req.method === "POST") return await chat(req, env, user);
       if (p === "/api/finish" && req.method === "POST") return await finish(req, env, user);
