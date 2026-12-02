@@ -44,22 +44,23 @@ input[type=date]{font-family:"Noto Sans KR",sans-serif;font-size:14px;padding:6p
 
 #login,#onboard{background:var(--card);border-radius:6px;padding:26px 22px 22px;margin-top:9vh;box-shadow:var(--shadow);position:relative}
 #login .row,#onboard .row{justify-content:flex-end}
-#login::before,#onboard::before,.page::before{content:"";position:absolute;top:-11px;left:50%;width:84px;height:22px;margin-left:-42px;transform:rotate(-2deg);
+#login::before,#onboard::before{content:"";position:absolute;top:-11px;left:50%;width:84px;height:22px;margin-left:-42px;transform:rotate(-2deg);
  background:rgba(217,196,140,.55);box-shadow:0 1px 1px rgba(70,52,20,.08)}
 
-.page{position:relative;background:var(--card);border-radius:4px;padding:26px 18px 16px;margin:0 0 34px;box-shadow:var(--shadow)}
-.page:nth-child(even)::before{transform:rotate(2.5deg);margin-left:-30px}
-.head{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:baseline;margin-bottom:10px}
-.head .lb{display:inline;margin:0 4px 0 0;font-size:12px}
-.field{border-bottom:1px dashed var(--line2);font-size:22px;min-width:40px;padding:0 3px}
-.draw{max-width:340px;aspect-ratio:1/1;margin:12px auto 14px;background:#fff;padding:8px;border:1px solid var(--line);box-shadow:0 2px 6px -2px rgba(70,52,20,.25);transform:rotate(-.5deg);
- display:flex;align-items:center;justify-content:center}
+.page{--form:#6f9a89;position:relative;background:#fffefa;border-radius:3px;padding:14px 14px 10px;margin:0 auto 30px;max-width:480px;box-shadow:var(--shadow)}
+.pl{font-family:"Noto Sans KR",sans-serif;font-size:11px;color:var(--form);white-space:nowrap}
+.hw{font-size:22px;line-height:1.25;color:var(--ink)}
+.fhead{display:grid;grid-template-columns:1fr auto;border:1.5px solid var(--form)}
+.fhead .cell{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 4px;padding:6px 9px;min-height:46px;border-bottom:1.5px solid var(--form)}
+.fhead .cell:nth-child(even){border-left:1.5px solid var(--form)}
+.fhead .cell:nth-last-child(-n+2){border-bottom:0}
+.fhead .date .hw{margin-left:3px}
+.draw{margin:10px 0;aspect-ratio:1/1;background:#fff;border:1.5px solid var(--form);display:flex;align-items:center;justify-content:center}
 .draw img{width:100%;height:100%;object-fit:contain}
-.title{margin:8px 0 6px}
-.title .lb{display:inline;margin:0 4px 0 0;font-size:12px}
-.title .field{font-size:26px}
-.text{min-height:200px;padding:0 8px 0 40px;font-size:23px;line-height:40px;white-space:pre-wrap;border-radius:3px;position:relative;
- background-image:linear-gradient(to right,transparent 28px,#e9b9ae 28px,#e9b9ae 29px,transparent 29px),repeating-linear-gradient(to bottom,transparent 0,transparent 39px,var(--line) 39px,var(--line) 40px)}
+.wgrid{display:grid;grid-template-columns:repeat(10,1fr);border:1.5px solid var(--form);font-size:clamp(16px,5.6vw,26px);color:var(--ink)}
+.wc{white-space:nowrap;letter-spacing:-.04em;aspect-ratio:1/1;display:flex;align-items:center;justify-content:center;line-height:1;border-right:1px solid var(--form);border-bottom:1px solid var(--form)}
+.wc:nth-child(10n){border-right:0}
+.wc:nth-last-child(-n+10){border-bottom:0}
 .actions{display:flex;justify-content:flex-end;margin-top:8px}
 .foot{font-family:"Noto Sans KR",sans-serif;font-size:11px;color:#a29b88;margin-top:34px;text-align:center}
 </style>
@@ -306,6 +307,31 @@ function mk(tag, cls, text) {
   return e;
 }
 
+// 글 칸: 10칸 글자 칸에 한 글자씩. 띄어쓰기는 빈 칸 하나, 줄 맨 앞 공백은 건너뜀. 최소 4줄
+function writeGrid(text) {
+  const COLS = 10;
+  const chars = [];
+  let col = 0;
+  for (const ch of String(text).replace(/\s*\n\s*/g, " ")) {
+    if (/\s/.test(ch)) {
+      if (col === 0) continue;
+      chars.push("");
+    } else if (/[.,!?]/.test(ch) && chars.length && chars[chars.length - 1] !== "") {
+      chars[chars.length - 1] += ch; // 마침표/쉼표는 앞 글자 칸에 붙임
+      continue;
+    } else {
+      chars.push(ch);
+    }
+    col = (col + 1) % COLS;
+  }
+  const g = mk("div", "wgrid");
+  g.setAttribute("role", "img");
+  g.setAttribute("aria-label", String(text));
+  const total = Math.max(4, Math.ceil(chars.length / COLS)) * COLS;
+  for (let i = 0; i < total; i++) g.appendChild(mk("div", "wc", chars[i] || ""));
+  return g;
+}
+
 async function loadFeed() {
   const box = $("v2");
   box.textContent = "";
@@ -317,13 +343,16 @@ async function loadFeed() {
       const [y, m, d] = e.date.split("-").map(Number);
       const w = dow[new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
       const pg = mk("div", "page");
-      const head = mk("div", "head");
-      for (const [lab, val] of [["", y + " / " + m + " / " + d + " / " + w], ["날씨", e.weather || " "], ["글쓴이", e.author]]) {
-        const s = mk("span");
-        if (lab) s.appendChild(mk("span", "lb", lab + " "));
-        s.appendChild(mk("span", "field", val));
-        head.appendChild(s);
-      }
+      const head = mk("div", "fhead");
+      const cell = (cls, parts) => {
+        const c = mk("div", "cell " + cls);
+        for (const [t, v] of parts) c.appendChild(mk("span", t, v));
+        head.appendChild(c);
+      };
+      cell("date", [["hw", String(y)], ["pl", "년"], ["hw", String(m)], ["pl", "월"], ["hw", String(d)], ["pl", "일"], ["hw", w], ["pl", "요일"]]);
+      cell("weather", [["pl", "날씨"], ["hw", e.weather || ""]]);
+      cell("title", [["pl", "제목"], ["hw", e.title]]);
+      cell("author", [["pl", "글쓴이"], ["hw", e.author]]);
       pg.appendChild(head);
       const dr = mk("div", "draw");
       if (e.img_key) {
@@ -341,11 +370,7 @@ async function loadFeed() {
         dr.appendChild(b);
       }
       pg.appendChild(dr);
-      const t = mk("div", "title");
-      t.appendChild(mk("span", "lb", "제목 "));
-      t.appendChild(mk("span", "field", e.title));
-      pg.appendChild(t);
-      pg.appendChild(mk("div", "text", e.body));
+      pg.appendChild(writeGrid(e.body));
       if (e.author === myName) {
         const del = mk("button", "ghost del", "삭제");
         del.onclick = async () => {
