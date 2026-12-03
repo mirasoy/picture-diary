@@ -57,6 +57,11 @@ input[type=date]{font-family:"Noto Sans KR",sans-serif;font-size:14px;padding:6p
 .nitem .nd{font-family:"Noto Sans KR",sans-serif;font-size:11px;color:var(--soft)}
 .nitem .nt{font-weight:700;margin:2px 0 4px}
 .nitem .nx{white-space:pre-wrap;line-height:1.5;font-size:16px}
+#prog{margin:14px 2px 6px}
+#prog .bar{height:6px;border-radius:99px;background:var(--line);overflow:hidden}
+#prog .bar i{display:block;height:100%;width:38%;border-radius:99px;background:var(--accent);animation:slide 1.3s ease-in-out infinite}
+#prog .pt{font-family:"Noto Sans KR",sans-serif;font-size:12px;color:var(--soft);margin-top:7px}
+@keyframes slide{0%{margin-left:-38%}100%{margin-left:100%}}
 .bubble{background:var(--card);border:1px solid var(--line);border-radius:18px 18px 18px 5px;padding:9px 14px;margin:9px 0;max-width:86%;white-space:pre-wrap;line-height:1.45;box-shadow:0 1px 0 rgba(70,52,20,.04)}
 .bubble.me{margin-left:auto;background:var(--me);border-color:#d5dde9;border-radius:18px 18px 5px 18px}
 .row{display:flex;gap:8px;margin-top:12px;align-items:flex-end}
@@ -131,6 +136,7 @@ select{font-family:"Noto Sans KR",sans-serif;font-size:14px;color:var(--ink);bac
   <div id="v1">
     <p class="lb">날짜 <input id="dt" type="date" style="width:auto;font-size:16px;padding:4px"></p>
     <div id="log"></div>
+    <div id="prog" class="hidden"><div class="bar"><i></i></div><div class="pt">일기 만드는 중이야. 1분쯤 걸려. 화면 켜 둔 채로 기다려줘.</div></div>
     <div id="inbox" class="row">
       <textarea id="tx" rows="2" maxlength="1000" placeholder="여기에 써줘"></textarea>
       <button id="send" class="p">보내기</button>
@@ -317,19 +323,41 @@ $("lb").onclick = async () => {
 };
 
 // 일기 생성(글+그림). 실패해도 대화(msgs)는 그대로 두고 버튼으로 이 단계만 다시 시도
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// 연결이 끊긴 경우: 서버는 끝까지 저장하므로 저장됐는지 잠시 확인
+async function waitSaved(date) {
+  for (let i = 0; i < 16; i++) {
+    try {
+      const r = await api("/api/entries?date=" + encodeURIComponent(date) + "&author=" + encodeURIComponent(myName));
+      if (r.entries && r.entries.length) return r.entries[0];
+    } catch (_) {}
+    await sleep(5000);
+  }
+  return null;
+}
 async function runFinish() {
   busy = true; $("send").disabled = true; $("rf").classList.add("hidden"); $("ce").textContent = "";
-  try {
-    const f = await api("/api/finish", { method: "POST", body: JSON.stringify({ date: $("dt").value, messages: msgs }) });
-    bubble(f.imageFailed ? "글은 저장했는데 그림은 실패했어. (" + (f.imageError || "원인 불명") + ") 일기장 탭에서 다시 그릴 수 있어." : "다 됐어. 일기장 탭에서 봐.", false);
+  $("prog").classList.remove("hidden");
+  const date = $("dt").value;
+  const doneMsg = (imageFailed, imageError) => {
+    bubble(imageFailed ? "글은 저장했는데 그림은 실패했어. (" + (imageError || "원인 불명") + ") 일기장 탭에서 다시 그릴 수 있어." : "다 됐어. 일기장 탭에서 봐.", false);
     msgs = [];
     $("dt").disabled = false;
     $("again").classList.remove("hidden");
+  };
+  try {
+    const f = await api("/api/finish", { method: "POST", body: JSON.stringify({ date, messages: msgs }) });
+    doneMsg(f.imageFailed, f.imageError);
   } catch (e) {
     if (/이미 있어/.test(e.message)) { bubble(e.message, false); resetChat(); return; }
+    if (e instanceof TypeError) { // 네트워크가 끊김(화면 꺼짐/앱 이동 등): 서버가 마저 저장했는지 확인
+      bubble("연결이 잠깐 끊겼어. 저장됐는지 확인하는 중...", false);
+      const saved = await waitSaved(date);
+      if (saved) { doneMsg(!saved.img_key, "다시 그릴 수 있어"); return; }
+    }
     bubble("일기 만들기 실패했어. (" + e.message + ") 아래 버튼으로 다시 해봐.", false);
     $("rf").classList.remove("hidden");
-  } finally { busy = false; $("send").disabled = false; }
+  } finally { busy = false; $("send").disabled = false; $("prog").classList.add("hidden"); }
 }
 $("againb").onclick = () => resetChat();
 $("rfb").onclick = () => { if (!busy) { bubble("다시 만들어볼게. 1분쯤 걸려.", false); runFinish(); } };

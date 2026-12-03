@@ -417,7 +417,7 @@ async function chat(req, env, user) {
   return json({ done: false, reply: reply.replace("[READY]", "").trim() || "그다음엔 어땠어?" });
 }
 
-async function finish(req, env, user) {
+async function finish(req, env, user, ctx) {
   const body = await req.json().catch(() => null);
   const msgs = body && cleanMessages(body.messages);
   if (!msgs || !validDate(body.date)) return json({ error: "bad request" }, 400);
@@ -426,14 +426,24 @@ async function finish(req, env, user) {
   if (exists) return json({ error: "이 날짜 일기는 이미 있어" }, 409);
   if (!(await bumpUsage(env, user.id))) return await limitHit(env, user);
 
+  // 접속이 끊겨도 저장까지 마치도록 waitUntil에 걸어 둠 (클라이언트는 끊기면 저장 여부를 다시 확인)
+  const job = finishJob(env, user, body, msgs).catch(async (e) => {
+    const id = await logError(env, user.name, "server", "finish " + (e && e.message), "");
+    return { status: 500, data: { error: "server error" + refTag(id) } };
+  });
+  if (ctx && ctx.waitUntil) ctx.waitUntil(job);
+  const out = await job;
+  return json(out.data, out.status);
+}
+
+async function finishJob(env, user, body, msgs) {
   let diary;
   try {
     diary = await makeDiaryText(env, msgs);
   } catch (e) {
     const id = await logError(env, user.name, "diary", e.message, e.raw ? "응답: " + e.raw : "응답 없음");
-    return json({ error: "일기 생성 실패 (" + String(e.message).slice(0, 100) + ")" + refTag(id) }, 502);
+    return { status: 502, data: { error: "일기 생성 실패 (" + String(e.message).slice(0, 100) + ")" + refTag(id) } };
   }
-
   // 날씨와 그림은 서로 독립이라 동시에 요청
   const [weather, imgResult] = await Promise.all([
     getWeather(body.date),
@@ -457,9 +467,10 @@ async function finish(req, env, user) {
       .bind(user.id, body.date, diary.title, diary.text, weather, imgKey, nowSec(), diary.scene)
       .run();
   } catch (e) {
-    return json({ error: "이 날짜 일기는 이미 있어" }, 409); // 동시 요청으로 UNIQUE 충돌
+    if (imgKey) await env.DB.prepare("DELETE FROM images WHERE key = ?").bind(imgKey).run().catch(() => {}); // 진 쪽 그림은 버림
+    return { status: 409, data: { error: "이 날짜 일기는 이미 있어" } }; // 동시 요청으로 UNIQUE 충돌
   }
-  return json({ ok: true, imageFailed: !imgKey, imageError });
+  return { status: 200, data: { ok: true, imageFailed: !imgKey, imageError } };
 }
 
 async function saveImage(env, userId, date, b64) {
@@ -660,7 +671,7 @@ export default {
         return json({ ok: true }, 200, { "set-cookie": "sid=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0" });
       }
       if (p === "/api/chat" && req.method === "POST") return await chat(req, env, user);
-      if (p === "/api/finish" && req.method === "POST") return await finish(req, env, user);
+      if (p === "/api/finish" && req.method === "POST") return await finish(req, env, user, ctx);
       if (p === "/api/retry-image" && req.method === "POST") return await retryImage(req, env, user);
       if (p === "/api/delete-entry" && req.method === "POST") return await deleteEntry(req, env, user);
       if (p === "/api/entries" && req.method === "GET") return await listEntries(env, url);
