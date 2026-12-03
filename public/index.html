@@ -52,16 +52,16 @@ input[type=date]{font-family:"Noto Sans KR",sans-serif;font-size:14px;padding:6p
 .hw{font-size:22px;line-height:1.25;color:var(--ink)}
 .fhead{display:grid;grid-template-columns:1fr auto;border:1.5px solid var(--form)}
 .fhead .cell{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 4px;padding:6px 9px;min-height:46px;border-bottom:1.5px solid var(--form)}
-.fhead .cell:nth-child(even){border-left:1.5px solid var(--form)}
-.fhead .cell:nth-last-child(-n+2){border-bottom:0}
-.fhead .date .hw{margin-left:3px}
+.fhead .cell.weather{border-left:1.5px solid var(--form);flex-wrap:nowrap;white-space:nowrap}
+.fhead .cell.title{grid-column:1/-1;display:block;border-bottom:0}
+.fhead .cell.title .pl{margin-right:8px}
+.fhead .date .hw{font-size:21px;margin-left:2px}
 .draw{margin:10px 0;aspect-ratio:1/1;background:#fff;border:1.5px solid var(--form);display:flex;align-items:center;justify-content:center}
 .draw img{width:100%;height:100%;object-fit:contain}
-.wgrid{display:grid;grid-template-columns:repeat(10,1fr);border:1.5px solid var(--form);font-size:clamp(16px,5.6vw,26px);color:var(--ink)}
-.wc{white-space:nowrap;letter-spacing:-.04em;aspect-ratio:1/1;display:flex;align-items:center;justify-content:center;line-height:1;border-right:1px solid var(--form);border-bottom:1px solid var(--form)}
-.wc:nth-child(10n){border-right:0}
-.wc:nth-last-child(-n+10){border-bottom:0}
-.actions{display:flex;justify-content:flex-end;margin-top:8px}
+.text{border:1.5px solid var(--form);min-height:160px;padding:0 10px;font-size:23px;line-height:40px;white-space:pre-wrap;word-break:keep-all;overflow-wrap:anywhere;
+ background-image:repeating-linear-gradient(to bottom,transparent 0,transparent 39px,rgba(111,154,137,.55) 39px,rgba(111,154,137,.55) 40px)}
+.pfoot{display:flex;justify-content:space-between;align-items:center;margin-top:8px;min-height:34px}
+.pfoot .hw{font-size:20px}
 .foot{font-family:"Noto Sans KR",sans-serif;font-size:11px;color:#a29b88;margin-top:34px;text-align:center}
 </style>
 </head>
@@ -307,31 +307,6 @@ function mk(tag, cls, text) {
   return e;
 }
 
-// 글 칸: 10칸 글자 칸에 한 글자씩. 띄어쓰기는 빈 칸 하나, 줄 맨 앞 공백은 건너뜀. 최소 4줄
-function writeGrid(text) {
-  const COLS = 10;
-  const chars = [];
-  let col = 0;
-  for (const ch of String(text).replace(/\s*\n\s*/g, " ")) {
-    if (/\s/.test(ch)) {
-      if (col === 0) continue;
-      chars.push("");
-    } else if (/[.,!?]/.test(ch) && chars.length && chars[chars.length - 1] !== "") {
-      chars[chars.length - 1] += ch; // 마침표/쉼표는 앞 글자 칸에 붙임
-      continue;
-    } else {
-      chars.push(ch);
-    }
-    col = (col + 1) % COLS;
-  }
-  const g = mk("div", "wgrid");
-  g.setAttribute("role", "img");
-  g.setAttribute("aria-label", String(text));
-  const total = Math.max(4, Math.ceil(chars.length / COLS)) * COLS;
-  for (let i = 0; i < total; i++) g.appendChild(mk("div", "wc", chars[i] || ""));
-  return g;
-}
-
 async function loadFeed() {
   const box = $("v2");
   box.textContent = "";
@@ -352,7 +327,6 @@ async function loadFeed() {
       cell("date", [["hw", String(y)], ["pl", "년"], ["hw", String(m)], ["pl", "월"], ["hw", String(d)], ["pl", "일"], ["hw", w], ["pl", "요일"]]);
       cell("weather", [["pl", "날씨"], ["hw", e.weather || ""]]);
       cell("title", [["pl", "제목"], ["hw", e.title]]);
-      cell("author", [["pl", "글쓴이"], ["hw", e.author]]);
       pg.appendChild(head);
       const dr = mk("div", "draw");
       if (e.img_key) {
@@ -370,7 +344,13 @@ async function loadFeed() {
         dr.appendChild(b);
       }
       pg.appendChild(dr);
-      pg.appendChild(writeGrid(e.body));
+      pg.appendChild(mk("div", "text", e.body));
+      const foot = mk("div", "pfoot");
+      const au = mk("span");
+      au.appendChild(mk("span", "pl", "글쓴이 "));
+      au.appendChild(mk("span", "hw", e.author));
+      foot.appendChild(au);
+      pg.appendChild(foot);
       if (e.author === myName) {
         const del = mk("button", "ghost del", "삭제");
         del.onclick = async () => {
@@ -379,9 +359,7 @@ async function loadFeed() {
           try { await api("/api/delete-entry", { method: "POST", body: JSON.stringify({ id: e.id }) }); loadFeed(); }
           catch (err) { del.disabled = false; del.textContent = "실패: " + err.message; }
         };
-        const ac = mk("div", "actions");
-        ac.appendChild(del);
-        pg.appendChild(ac);
+        foot.appendChild(del);
       }
       box.appendChild(pg);
     }
