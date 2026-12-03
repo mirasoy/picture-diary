@@ -107,8 +107,7 @@ select{font-family:"Noto Sans KR",sans-serif;font-size:14px;color:var(--ink);bac
 .pmav{width:140px;height:140px;border-radius:50%;border:1.5px solid var(--line2);background:var(--card);overflow:hidden;margin:4px auto 12px}
 .pmav img{width:100%;height:100%;object-fit:cover;display:block}
 #pmn{font-size:24px;font-weight:700}
-#pmch{font-family:"Noto Sans KR",sans-serif;font-size:13px;color:var(--soft);margin:6px 0 2px;line-height:1.5}
-#pmcnt{font-family:"Noto Sans KR",sans-serif;font-size:12px;color:var(--soft);margin-bottom:14px}
+#pmn{margin-bottom:16px}
 #pmx{position:absolute;top:8px;right:8px}
 .mem{display:flex;flex-wrap:wrap;gap:14px}
 .mem button{display:flex;flex-direction:column;align-items:center;gap:5px;border:0;background:none;padding:2px;font-size:13px}
@@ -216,7 +215,7 @@ select{font-family:"Noto Sans KR",sans-serif;font-size:14px;color:var(--ink);bac
 <div id="pm" class="hidden"><div class="pmc">
   <button id="pmx" class="ghost">닫기</button>
   <div class="pmav"><img id="pmi" class="hidden" alt=""></div>
-  <div id="pmn"></div><div id="pmch"></div><div id="pmcnt"></div>
+  <div id="pmn"></div>
   <button id="pmgo" class="p">이 사람 일기 보기</button>
 </div></div>
 
@@ -448,7 +447,7 @@ let pstat = ""; // "" | busy | fail | limit
 let avBusy = false, avAgain = false, avTimer = null, avNeed = false;
 function renderPsub() {
   const t = { busy: "프로필 그림 그리는 중...", fail: "프로필 그림을 못 그렸어. 앱을 다시 열면 이어서 그릴게", limit: "오늘 한도라 프로필 그림은 내일 그릴게" }[pstat];
-  $("psub").textContent = t || myChar;
+  $("psub").textContent = t || "";
 }
 // 피드에 이미 그려진 내 카드의 프로필 동그라미도 새 그림으로 갱신
 function paintFeedAvatar(key) {
@@ -550,8 +549,6 @@ async function openMember(name) {
   if (!m) { await loadMembers(); m = members.find((x) => x.name === name); }
   if (!m) return;
   $("pmn").textContent = m.name;
-  $("pmch").textContent = m.character;
-  $("pmcnt").textContent = "쓴 일기 " + m.count + "개";
   const im = $("pmi");
   if (m.avatar) { im.src = "/api/img/" + encodeURIComponent(m.avatar); im.classList.remove("hidden"); } else { im.removeAttribute("src"); im.classList.add("hidden"); }
   $("pmgo").onclick = () => {

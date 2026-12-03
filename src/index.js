@@ -611,10 +611,9 @@ async function listEntries(env, url) {
 
 // 글쓴이 검색용 이름 목록
 async function listMembers(env) {
-  const r = await env.DB.prepare(
-    "SELECT u.name, u.avatar_key AS avatar, u.character, (SELECT COUNT(*) FROM entries e WHERE e.user_id = u.id) AS n FROM users u ORDER BY u.name"
-  ).all();
-  return json({ members: (r.results || []).map((m) => ({ name: m.name, avatar: m.avatar || "", character: m.character || "", count: m.n || 0 })) });
+  // 이름과 프로필 그림만 내보냄 (캐릭터 설명 등은 본인 화면에서만)
+  const r = await env.DB.prepare("SELECT name, avatar_key AS avatar FROM users ORDER BY name").all();
+  return json({ members: (r.results || []).map((m) => ({ name: m.name, avatar: m.avatar || "" })) });
 }
 
 async function listAuthors(env) {
