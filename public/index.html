@@ -37,6 +37,26 @@ input[type=date]{font-family:"Noto Sans KR",sans-serif;font-size:14px;padding:6p
 .tabs button{border:0;border-bottom:2px solid transparent;border-radius:0;background:none;padding:8px 2px 10px;font-size:15px;color:var(--soft);margin-bottom:-1px}
 .tabs button.on{color:var(--ink);font-weight:700;border-bottom-color:var(--accent);background:none}
 
+.tabs{align-items:flex-end}
+.tabs button.av{margin-left:auto;width:34px;height:34px;padding:0;border-radius:50%;border:1.5px solid var(--line2);background:var(--card);overflow:hidden;margin-bottom:6px;flex:0 0 auto}
+.tabs button.av.on{border-color:var(--accent);background:var(--card)}
+.av img,.pav img{width:100%;height:100%;object-fit:cover;display:block}
+.phead{display:flex;align-items:center;gap:14px;margin:2px 0 20px}
+.pav{width:78px;height:78px;border-radius:50%;border:1.5px solid var(--line2);background:var(--card);overflow:hidden;flex:0 0 auto}
+.pwho{flex:1;min-width:0}
+.pname{font-size:24px;font-weight:700;line-height:1.2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.psub{font-family:"Noto Sans KR",sans-serif;font-size:12px;color:var(--soft);margin-top:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bell{position:relative;width:40px;height:40px;padding:0;border-radius:50%;display:flex;align-items:center;justify-content:center;align-self:flex-start;flex:0 0 auto}
+.bell svg{width:21px;height:21px}
+.bell .dot{position:absolute;top:7px;right:8px;width:9px;height:9px;border-radius:50%;background:var(--accent);border:1.5px solid #fffdf8}
+.pcard{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 14px 12px;margin-bottom:14px}
+.pcard .lb:first-child{margin-top:0}
+.nhead{display:flex;align-items:center;gap:6px;margin:0 0 14px}
+.ntitle{font-size:20px;font-weight:700}
+.nitem{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin-bottom:10px}
+.nitem .nd{font-family:"Noto Sans KR",sans-serif;font-size:11px;color:var(--soft)}
+.nitem .nt{font-weight:700;margin:2px 0 4px}
+.nitem .nx{white-space:pre-wrap;line-height:1.5;font-size:16px}
 .bubble{background:var(--card);border:1px solid var(--line);border-radius:18px 18px 18px 5px;padding:9px 14px;margin:9px 0;max-width:86%;white-space:pre-wrap;line-height:1.45;box-shadow:0 1px 0 rgba(70,52,20,.04)}
 .bubble.me{margin-left:auto;background:var(--me);border-color:#d5dde9;border-radius:18px 18px 5px 18px}
 .row{display:flex;gap:8px;margin-top:12px;align-items:flex-end}
@@ -103,9 +123,9 @@ select{font-family:"Noto Sans KR",sans-serif;font-size:14px;color:var(--ink);bac
 
 <section id="app" class="hidden">
   <div class="tabs">
-    <button id="t1" class="on">쓰기</button>
-    <button id="t2">일기장</button>
-    <button id="t3">내 정보</button>
+    <button id="t2" class="on">일기장</button>
+    <button id="t1">쓰기</button>
+    <button id="t3" class="av" aria-label="내 정보"><img id="avi" class="hidden" alt=""></button>
   </div>
 
   <div id="v1">
@@ -132,17 +152,35 @@ select{font-family:"Noto Sans KR",sans-serif;font-size:14px;color:var(--ink);bac
   </div>
 
   <div id="v3" class="hidden">
-    <p class="lb">그림에 나올 내 캐릭터</p>
-    <textarea id="pc" rows="3"></textarea>
-    <div class="lb" style="text-align:right"><span id="pcn">0</span> / <span class="mx">80</span></div>
-    <div class="row"><button id="pcs" class="p">캐릭터 저장</button></div>
-    <p class="lb" style="margin-top:26px">PIN 바꾸기 (바꾸면 다른 기기는 로그아웃돼)</p>
-    <input id="p0" type="password" inputmode="numeric" placeholder="현재 PIN" autocomplete="off">
-    <input id="p1" type="password" inputmode="numeric" placeholder="새 PIN (숫자 4~6자리)" autocomplete="off" style="margin-top:8px">
-    <input id="p2" type="password" inputmode="numeric" placeholder="새 PIN 한 번 더" autocomplete="off" style="margin-top:8px">
-    <div class="row"><button id="pps" class="p">PIN 변경</button></div>
-    <div class="err" id="pe"></div>
-    <div class="row" style="margin-top:26px"><button id="lo" class="ghost">로그아웃</button></div>
+    <div id="v3main">
+      <div class="phead">
+        <div class="pav"><img id="pavi" class="hidden" alt=""></div>
+        <div class="pwho"><div class="pname" id="pname"></div><div class="psub" id="psub"></div></div>
+        <button id="bell" class="bell" aria-label="공지">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg>
+          <span id="bdot" class="dot hidden"></span>
+        </button>
+      </div>
+      <div class="pcard">
+        <p class="lb">그림에 나올 내 캐릭터</p>
+        <textarea id="pc" rows="3"></textarea>
+        <div class="lb" style="text-align:right"><span id="pcn">0</span> / <span class="mx">80</span></div>
+        <div class="row"><button id="pcs" class="p">캐릭터 저장</button></div>
+      </div>
+      <div class="pcard">
+        <p class="lb">PIN 바꾸기 (바꾸면 다른 기기는 로그아웃돼)</p>
+        <input id="p0" type="password" inputmode="numeric" placeholder="현재 PIN" autocomplete="off">
+        <input id="p1" type="password" inputmode="numeric" placeholder="새 PIN (숫자 4~6자리)" autocomplete="off" style="margin-top:8px">
+        <input id="p2" type="password" inputmode="numeric" placeholder="새 PIN 한 번 더" autocomplete="off" style="margin-top:8px">
+        <div class="row"><button id="pps" class="p">PIN 변경</button></div>
+      </div>
+      <div class="err" id="pe"></div>
+      <div class="row" style="margin-top:10px"><button id="lo" class="ghost">로그아웃</button></div>
+    </div>
+    <div id="v3news" class="hidden">
+      <div class="nhead"><button id="nback" class="ghost">뒤로</button><div class="ntitle">공지</div></div>
+      <div id="nlist"></div>
+    </div>
   </div>
 </div>
 
@@ -257,8 +295,15 @@ async function boot() {
     dt.max = me.today;
     dt.min = new Date(Date.parse(me.today) - 30 * 86400000).toISOString().slice(0, 10);
     if (!me.character) { show("onboard"); return; }
+    myChar = me.character || "";
+    $("pname").textContent = myName;
+    renderPsub();
+    setAvatar(me.avatar || "");
+    loadNotices();
     show("app");
     resetChat();
+    tab(2);
+    if (me.needAvatar) syncAvatar();
   } catch (_) { show("login"); }
 }
 
@@ -325,6 +370,7 @@ function tab(n) {
   $("t2").classList.toggle("on", n === 2);
   $("t3").classList.toggle("on", n === 3);
   $("pe").textContent = "";
+  if (n === 3) showNews(false);
   if (n === 2) { loadAuthors(); loadFeed(true); }
   if (n === 1 && !msgs.length) {
     if (!$("log").children.length) resetChat();
@@ -341,10 +387,82 @@ $("ocs").onclick = async () => {
   catch (e) { $("oce").textContent = e.message; }
 };
 
+// ---------- 프로필 그림 / 공지 ----------
+let myChar = "";
+let pstat = ""; // "" | busy | fail | limit
+let avBusy = false, avAgain = false, avTimer = null;
+function renderPsub() {
+  const t = { busy: "프로필 그림 그리는 중...", fail: "프로필 그림을 못 그렸어. 조금 뒤에 다시 시도할게", limit: "오늘 한도라 프로필 그림은 내일 그릴게" }[pstat];
+  $("psub").textContent = t || myChar;
+}
+function setAvatar(key) {
+  for (const id of ["avi", "pavi"]) {
+    const im = $(id);
+    if (key) { im.src = "/api/img/" + encodeURIComponent(key); im.classList.remove("hidden"); }
+    else { im.removeAttribute("src"); im.classList.add("hidden"); }
+  }
+}
+async function syncAvatar(n) {
+  if (avBusy) { avAgain = true; return; } // 이미 생성 중이면 끝나고 한 번 더 확인
+  avBusy = true;
+  clearTimeout(avTimer);
+  let wait = false;
+  pstat = "busy"; renderPsub();
+  try {
+    const r = await api("/api/avatar-sync", { method: "POST", body: "{}" });
+    if (r.key) setAvatar(r.key);
+    pstat = r.state === "fail" ? "fail" : r.state === "busy" ? "busy" : "";
+    if (r.state === "busy" && (n || 0) < 8) wait = true; // 다른 기기가 그리는 중이면 잠시 뒤 다시 확인
+  } catch (e) { pstat = /한도/.test(e.message) ? "limit" : ""; }
+  renderPsub();
+  avBusy = false;
+  if (avAgain) { avAgain = false; syncAvatar(); }
+  else if (wait) avTimer = setTimeout(() => syncAvatar((n || 0) + 1), 12000);
+}
+
+let notices = [];
+const seenKey = "pd_seen_notice";
+function latestNotice() { return notices.reduce((m, x) => Math.max(m, x.id), 0); }
+function readSeen() { try { return Number(localStorage.getItem(seenKey)) || 0; } catch (_) { return 0; } }
+function markSeen() { try { localStorage.setItem(seenKey, String(latestNotice())); } catch (_) {} }
+function updateDot() { $("bdot").classList.toggle("hidden", !(latestNotice() > readSeen())); }
+async function loadNotices() {
+  try {
+    const r = await fetch("/notices.json", { cache: "no-cache" });
+    const j = r.ok ? await r.json() : [];
+    notices = Array.isArray(j) ? j : [];
+  } catch (_) { notices = []; }
+  updateDot();
+}
+function showNews(on) {
+  $("v3main").classList.toggle("hidden", on);
+  $("v3news").classList.toggle("hidden", !on);
+  if (!on) return;
+  const box = $("nlist");
+  box.textContent = "";
+  if (!notices.length) box.appendChild(mk("div", "lb", "공지가 아직 없어"));
+  for (const x of notices) {
+    const it = mk("div", "nitem");
+    it.appendChild(mk("div", "nd", x.date));
+    it.appendChild(mk("div", "nt", x.title));
+    it.appendChild(mk("div", "nx", x.text));
+    box.appendChild(it);
+  }
+  markSeen();
+  updateDot();
+}
+$("bell").onclick = () => showNews(true);
+$("nback").onclick = () => showNews(false);
+
 function note(msg, bad) { const e = $("pe"); e.style.color = bad ? "" : "#3d6b45"; e.textContent = msg; }
 $("pcs").onclick = async () => {
-  try { await api("/api/profile", { method: "POST", body: JSON.stringify({ character: $("pc").value }) }); note("캐릭터 저장됨. 다음 일기 그림부터 반영돼.", false); }
-  catch (e) { note(e.message, true); }
+  try {
+    await api("/api/profile", { method: "POST", body: JSON.stringify({ character: $("pc").value }) });
+    myChar = $("pc").value.trim();
+    pstat = ""; renderPsub();
+    note("캐릭터 저장됨. 다음 일기 그림부터 반영되고, 프로필 그림도 새로 그릴게.", false);
+    syncAvatar();
+  } catch (e) { note(e.message, true); }
 };
 $("lo").onclick = async () => {
   try { await api("/api/logout", { method: "POST" }); } catch (_) {}

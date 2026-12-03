@@ -53,6 +53,9 @@ function ensureSchema(env) {
   if (!schemaReady) {
     schemaReady = env.DB.batch(SCHEMA.map((q) => env.DB.prepare(q)))
       .then(() => env.DB.prepare("ALTER TABLE entries ADD COLUMN scene TEXT NOT NULL DEFAULT ''").run().catch(() => {})) // 이미 있으면 무시
+      .then(() => env.DB.prepare("ALTER TABLE users ADD COLUMN avatar_key TEXT NOT NULL DEFAULT ''").run().catch(() => {}))
+      .then(() => env.DB.prepare("ALTER TABLE users ADD COLUMN avatar_char TEXT NOT NULL DEFAULT ''").run().catch(() => {}))
+      .then(() => env.DB.prepare("ALTER TABLE users ADD COLUMN avatar_wait INTEGER NOT NULL DEFAULT 0").run().catch(() => {}))
       .catch((e) => {
       schemaReady = null; // 실패하면 다음 요청에서 재시도
       throw e;
@@ -98,8 +101,8 @@ async function logError(env, userName, kind, message, detail) {
 }
 const refTag = (id) => (id ? ` [접수 #${id}]` : "");
 async function limitHit(env, user) {
-  await logError(env, user.name, "limit", "오늘 호출 한도 초과", "");
-  return await limitHit(env, user);
+  const id = await logError(env, user.name, "limit", "오늘 호출 한도 초과", "");
+  return json({ error: "오늘 호출 한도 초과" + refTag(id) }, 429);
 }
 
 function safeEqual(a, b) {
@@ -349,7 +352,7 @@ async function updateProfile(req, env, user) {
     await env.DB.prepare("DELETE FROM sessions WHERE user_id = ? AND token_hash != ?").bind(user.id, await sha256(cur || "")).run();
   }
   if (wantsChar) {
-    await env.DB.prepare("UPDATE users SET character = ? WHERE id = ?").bind(character, user.id).run();
+    await env.DB.prepare("UPDATE users SET character = ?, avatar_wait = CASE WHEN character != ? THEN 0 ELSE avatar_wait END WHERE id = ?").bind(character, character, user.id).run();
   }
   return json({ ok: true });
 }
@@ -502,6 +505,50 @@ async function retryImage(req, env, user) {
   return json({ ok: true });
 }
 
+// ---------- 프로필 그림 ----------
+const AVATAR_BUSY_SEC = 150; // 생성 중 표시 유지 시간(동시 접속 중복 생성 방지)
+const AVATAR_COOLDOWN_SEC = 600; // 실패 후 재시도 대기
+
+async function avatarRow(env, userId) {
+  return await env.DB.prepare("SELECT character, avatar_key, avatar_char, avatar_wait FROM users WHERE id = ?").bind(userId).first();
+}
+// 접속 때 호출: 캐릭터가 있고 (그림이 없거나 캐릭터가 바뀌었으면) 새로 그림. 실패/동시 호출은 상태로 알려줌.
+async function avatarSync(env, user) {
+  const u = await avatarRow(env, user.id);
+  if (!u || !u.character) return json({ state: "none", key: "" });
+  if (u.avatar_key && u.avatar_char === u.character) return json({ state: "ok", key: u.avatar_key });
+  const now = nowSec();
+  // 한 번에 한 요청만 생성하도록 선점 (이미 생성 중이거나 실패 대기 중이면 changes = 0)
+  const claim = await env.DB.prepare("UPDATE users SET avatar_wait = ? WHERE id = ? AND avatar_wait <= ?")
+    .bind(now + AVATAR_BUSY_SEC, user.id, now)
+    .run();
+  if (!claim.meta || !claim.meta.changes) {
+    return json({ state: u.avatar_wait - now > AVATAR_BUSY_SEC ? "wait" : "busy", key: u.avatar_key || "" });
+  }
+  if (!(await bumpUsage(env, user.id))) {
+    await env.DB.prepare("UPDATE users SET avatar_wait = 0 WHERE id = ?").bind(user.id).run();
+    return await limitHit(env, user);
+  }
+  const usedChar = u.character;
+  let b64;
+  try {
+    b64 = await makeImage(
+      env,
+      "A close-up chest-up portrait of one woman looking at the viewer, her face large and centered, simple plain pastel background that fills the whole square so it can be cropped into a circle.",
+      usedChar
+    );
+  } catch (e) {
+    await env.DB.prepare("UPDATE users SET avatar_wait = ? WHERE id = ?").bind(now + AVATAR_COOLDOWN_SEC, user.id).run();
+    const id = await logError(env, user.name, "avatar", e.message, "");
+    return json({ state: "fail", key: u.avatar_key || "", error: String(e.message).slice(0, 120) + refTag(id) });
+  }
+  const key = `${user.id}/avatar-${randomToken().slice(0, 8)}.jpg`;
+  await env.DB.prepare("INSERT INTO images (key, data, created) VALUES (?, ?, ?)").bind(key, b64, nowSec()).run();
+  await env.DB.prepare("UPDATE users SET avatar_key = ?, avatar_char = ?, avatar_wait = 0 WHERE id = ?").bind(key, usedChar, user.id).run();
+  if (u.avatar_key) await env.DB.prepare("DELETE FROM images WHERE key = ?").bind(u.avatar_key).run();
+  return json({ state: "ok", key });
+}
+
 // 본인 일기만 삭제(그림 포함). 같은 날짜는 삭제 후 다시 쓸 수 있음.
 async function deleteEntry(req, env, user) {
   const body = await req.json().catch(() => null);
@@ -563,7 +610,7 @@ async function updateEntry(req, env, user) {
 }
 
 async function image(env, key) {
-  if (!/^\d+\/\d{4}-\d{2}-\d{2}-[0-9a-f]{8}\.jpg$/.test(key)) return new Response("not found", { status: 404 });
+  if (!/^\d+\/(\d{4}-\d{2}-\d{2}|avatar)-[0-9a-f]{8}\.jpg$/.test(key)) return new Response("not found", { status: 404 });
   const row = await env.DB.prepare("SELECT data FROM images WHERE key = ?").bind(key).first();
   if (!row) return new Response("not found", { status: 404 });
   const bin = atob(row.data);
@@ -587,7 +634,15 @@ export default {
       const user = await authUser(req, env);
       if (!user) return json({ error: "unauthorized" }, 401);
       who = user.name;
-      if (p === "/api/me" && req.method === "GET") return json({ name: user.name, character: user.character, maxCharacter: MAX_CHARACTER, today: todayKST() });
+      if (p === "/api/me" && req.method === "GET") {
+        const a = await avatarRow(env, user.id);
+        return json({
+          name: user.name, character: user.character, maxCharacter: MAX_CHARACTER, today: todayKST(),
+          avatar: (a && a.avatar_key) || "",
+          needAvatar: !!(a && a.character && !(a.avatar_key && a.avatar_char === a.character)),
+        });
+      }
+      if (p === "/api/avatar-sync" && req.method === "POST") return await avatarSync(env, user);
       if (p === "/api/profile" && req.method === "POST") return await updateProfile(req, env, user);
       if (p === "/api/logout" && req.method === "POST") {
         // 이 기기 세션만 삭제 (다른 기기는 유지)
