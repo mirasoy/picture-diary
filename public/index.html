@@ -62,7 +62,11 @@ input[type=date]{font-family:"Noto Sans KR",sans-serif;font-size:14px;padding:6p
  background-image:repeating-linear-gradient(to bottom,transparent 0,transparent 39px,rgba(111,154,137,.55) 39px,rgba(111,154,137,.55) 40px)}
 select{font-family:"Noto Sans KR",sans-serif;font-size:14px;color:var(--ink);background:var(--card);border:1px solid var(--line2);border-radius:999px;padding:7px 12px;outline:none}
 #fbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:0 0 16px}
-#fbar input[type=date]{font-size:14px}
+#fbar input[type=date]{font-size:14px;min-width:150px}
+.dwrap{position:relative;display:inline-block}
+.dwrap .ph{position:absolute;left:16px;top:50%;transform:translateY(-50%);pointer-events:none;color:var(--muted,#8a8478);font-size:14px;display:none}
+.dwrap.empty .ph{display:block}
+.dwrap.empty input{color:transparent}
 #fstat{text-align:center;font-family:"Noto Sans KR",sans-serif;font-size:12px;color:var(--soft);padding:8px 0 24px;min-height:40px}
 #ex{margin-top:14px;padding:14px;border:1px dashed var(--line2);border-radius:14px;font-family:"Noto Sans KR",sans-serif;font-size:14px;line-height:1.5}
 .fhead .cell.title input{display:inline-block;width:calc(100% - 46px);font-size:22px;padding:2px 8px;border-radius:6px;vertical-align:baseline}
@@ -116,7 +120,7 @@ select{font-family:"Noto Sans KR",sans-serif;font-size:14px;color:var(--ink);bac
 
   <div id="v2" class="hidden">
     <div id="fbar">
-      <input id="fd" type="date" aria-label="날짜로 찾기">
+      <span class="dwrap empty" id="fdw"><input id="fd" type="date" aria-label="날짜로 찾기"><span class="ph">날짜 전체</span></span>
       <select id="fa" aria-label="글쓴이로 찾기"><option value="">모든 글쓴이</option></select>
       <button id="fclr" class="ghost">초기화</button>
     </div>
@@ -219,7 +223,7 @@ async function checkDate() {
     }
   } catch (_) { /* 확인 실패해도 쓰기는 막지 않음 (서버가 중복을 막음) */ }
 }
-$("exb").onclick = () => { $("fd").value = $("dt").value || todayStr; $("fa").value = myName; tab(2); };
+$("exb").onclick = () => { $("fd").value = $("dt").value || todayStr; syncFd(); $("fa").value = myName; tab(2); };
 
 function resetChat() {
   msgs = [];
@@ -519,9 +523,11 @@ function maybeMore() {
 }
 window.addEventListener("scroll", maybeMore, { passive: true });
 $("fstat").onclick = () => { if (feed.err) { feed.err = false; loadFeed(false); } };
-$("fd").onchange = () => loadFeed(true);
+function syncFd(){ $("fdw").classList.toggle("empty", !$("fd").value); }
+$("fd").oninput = syncFd;
+$("fd").onchange = () => { syncFd(); loadFeed(true); };
 $("fa").onchange = () => loadFeed(true);
-$("fclr").onclick = () => { $("fd").value = ""; $("fa").value = ""; loadFeed(true); };
+$("fclr").onclick = () => { $("fd").value = ""; syncFd(); $("fa").value = ""; loadFeed(true); };
 
 boot();
 </script>
