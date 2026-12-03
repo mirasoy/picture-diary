@@ -102,6 +102,22 @@ select{font-family:"Noto Sans KR",sans-serif;font-size:14px;color:var(--ink);bac
 .pfoot .btns{display:flex;gap:6px}
 .pfoot{display:flex;justify-content:space-between;align-items:center;margin-top:8px;min-height:34px}
 .pfoot .hw{font-size:20px}
+#pm{position:fixed;inset:0;background:rgba(40,36,28,.45);display:flex;align-items:center;justify-content:center;z-index:50;padding:20px}
+.pmc{background:#fffdf8;border-radius:18px;padding:22px 20px 18px;width:100%;max-width:340px;text-align:center;box-shadow:0 8px 30px rgba(0,0,0,.25);position:relative}
+.pmav{width:140px;height:140px;border-radius:50%;border:1.5px solid var(--line2);background:var(--card);overflow:hidden;margin:4px auto 12px}
+.pmav img{width:100%;height:100%;object-fit:cover;display:block}
+#pmn{font-size:24px;font-weight:700}
+#pmch{font-family:"Noto Sans KR",sans-serif;font-size:13px;color:var(--soft);margin:6px 0 2px;line-height:1.5}
+#pmcnt{font-family:"Noto Sans KR",sans-serif;font-size:12px;color:var(--soft);margin-bottom:14px}
+#pmx{position:absolute;top:8px;right:8px}
+.mem{display:flex;flex-wrap:wrap;gap:14px}
+.mem button{display:flex;flex-direction:column;align-items:center;gap:5px;border:0;background:none;padding:2px;font-size:13px}
+.mem .mc{width:52px;height:52px;border-radius:50%;border:1.5px solid var(--line2);background:var(--card);overflow:hidden}
+.mem img{width:100%;height:100%;object-fit:cover;display:block}
+.au{cursor:pointer}
+.au{display:flex;align-items:center;gap:6px}
+.ac{width:28px;height:28px;border-radius:50%;border:1px solid var(--form);background:#fff;overflow:hidden;flex:0 0 auto}
+.ac img{width:100%;height:100%;object-fit:cover;display:block}
 .foot{font-family:"Noto Sans KR",sans-serif;font-size:11px;color:#a29b88;margin-top:34px;text-align:center}
 </style>
 </head>
@@ -168,6 +184,10 @@ select{font-family:"Noto Sans KR",sans-serif;font-size:14px;color:var(--ink);bac
         </button>
       </div>
       <div class="pcard">
+        <p class="lb">같이 쓰는 사람들</p>
+        <div class="mem" id="mem"></div>
+      </div>
+      <div class="pcard">
         <p class="lb">그림에 나올 내 캐릭터</p>
         <textarea id="pc" rows="3"></textarea>
         <div class="lb" style="text-align:right"><span id="pcn">0</span> / <span class="mx">80</span></div>
@@ -192,6 +212,13 @@ select{font-family:"Noto Sans KR",sans-serif;font-size:14px;color:var(--ink);bac
 
 <div class="foot">날씨 데이터: Open-Meteo.com (CC BY 4.0)</div>
 </div>
+
+<div id="pm" class="hidden"><div class="pmc">
+  <button id="pmx" class="ghost">닫기</button>
+  <div class="pmav"><img id="pmi" class="hidden" alt=""></div>
+  <div id="pmn"></div><div id="pmch"></div><div id="pmcnt"></div>
+  <button id="pmgo" class="p">이 사람 일기 보기</button>
+</div></div>
 
 <script>
 const $ = (id) => document.getElementById(id);
@@ -398,7 +425,7 @@ function tab(n) {
   $("t2").classList.toggle("on", n === 2);
   $("t3").classList.toggle("on", n === 3);
   $("pe").textContent = "";
-  if (n === 3) showNews(false);
+  if (n === 3) { showNews(false); loadMembers(); }
   if (n === 2) { loadAuthors(); loadFeed(true); }
   if (n === 1 && !msgs.length) {
     if (!$("log").children.length) resetChat();
@@ -423,7 +450,19 @@ function renderPsub() {
   const t = { busy: "프로필 그림 그리는 중...", fail: "프로필 그림을 못 그렸어. 앱을 다시 열면 이어서 그릴게", limit: "오늘 한도라 프로필 그림은 내일 그릴게" }[pstat];
   $("psub").textContent = t || myChar;
 }
+// 피드에 이미 그려진 내 카드의 프로필 동그라미도 새 그림으로 갱신
+function paintFeedAvatar(key) {
+  if (!key) return;
+  for (const au of document.querySelectorAll("#flist .au")) {
+    if (au.dataset.author !== myName) continue;
+    const c = au.querySelector(".ac");
+    if (!c) continue;
+    c.textContent = "";
+    const i = document.createElement("img"); i.alt = ""; i.src = "/api/img/" + encodeURIComponent(key); c.appendChild(i);
+  }
+}
 function setAvatar(key) {
+  paintFeedAvatar(key);
   for (const id of ["avi", "pavi"]) {
     const im = $(id);
     if (key) { im.src = "/api/img/" + encodeURIComponent(key); im.classList.remove("hidden"); }
@@ -489,6 +528,44 @@ function showNews(on) {
 }
 $("bell").onclick = () => showNews(true);
 $("nback").onclick = () => showNews(false);
+
+// ---------- 다른 사람 프로필 ----------
+let members = [];
+async function loadMembers() {
+  try { members = (await api("/api/members")).members || []; } catch (_) { return; }
+  const box = $("mem");
+  box.textContent = "";
+  for (const m of members) {
+    const b = mk("button");
+    const c = mk("span", "mc");
+    if (m.avatar) { const i = document.createElement("img"); i.alt = ""; i.src = "/api/img/" + encodeURIComponent(m.avatar); c.appendChild(i); }
+    b.appendChild(c);
+    b.appendChild(mk("span", null, m.name));
+    b.onclick = () => openMember(m.name);
+    box.appendChild(b);
+  }
+}
+async function openMember(name) {
+  let m = members.find((x) => x.name === name);
+  if (!m) { await loadMembers(); m = members.find((x) => x.name === name); }
+  if (!m) return;
+  $("pmn").textContent = m.name;
+  $("pmch").textContent = m.character;
+  $("pmcnt").textContent = "쓴 일기 " + m.count + "개";
+  const im = $("pmi");
+  if (m.avatar) { im.src = "/api/img/" + encodeURIComponent(m.avatar); im.classList.remove("hidden"); } else { im.removeAttribute("src"); im.classList.add("hidden"); }
+  $("pmgo").onclick = () => {
+    $("pm").classList.add("hidden");
+    const sel = $("fa");
+    if (![...sel.options].some((o) => o.value === m.name)) { const o = document.createElement("option"); o.value = m.name; o.textContent = m.name; sel.appendChild(o); }
+    sel.value = m.name;
+    $("fd").value = ""; syncFd();
+    tab(2);
+  };
+  $("pm").classList.remove("hidden");
+}
+$("pmx").onclick = () => $("pm").classList.add("hidden");
+$("pm").onclick = (ev) => { if (ev.target === $("pm")) $("pm").classList.add("hidden"); };
 
 function note(msg, bad) { const e = $("pe"); e.style.color = bad ? "" : "#3d6b45"; e.textContent = msg; }
 $("pcs").onclick = async () => {
@@ -598,6 +675,12 @@ function renderEntry(e, editing) {
 
   const foot = mk("div", "pfoot");
   const au = mk("span");
+  au.className = (au.className + " au").trim();
+  au.onclick = () => openMember(e.author);
+  au.dataset.author = e.author;
+  const ac = mk("span", "ac");
+  if (e.avatar) { const ai = document.createElement("img"); ai.alt = ""; ai.loading = "lazy"; ai.src = "/api/img/" + encodeURIComponent(e.avatar); ac.appendChild(ai); }
+  au.appendChild(ac);
   au.appendChild(mk("span", "pl", "글쓴이 "));
   au.appendChild(mk("span", "hw", e.author));
   foot.appendChild(au);

@@ -597,7 +597,7 @@ async function listEntries(env, url) {
   if (author) { where.push("u.name = ?"); binds.push(author); }
   if (m) { where.push("(e.date < ? OR (e.date = ? AND e.id < ?))"); binds.push(m[1], m[1], Number(m[2])); }
   const sql =
-    "SELECT e.id, u.name AS author, e.date, e.title, e.body, e.weather, e.img_key FROM entries e JOIN users u ON u.id = e.user_id" +
+    "SELECT e.id, u.name AS author, u.avatar_key AS avatar, e.date, e.title, e.body, e.weather, e.img_key FROM entries e JOIN users u ON u.id = e.user_id" +
     (where.length ? " WHERE " + where.join(" AND ") : "") +
     " ORDER BY e.date DESC, e.id DESC LIMIT ?";
   binds.push(PAGE_SIZE + 1);
@@ -610,6 +610,13 @@ async function listEntries(env, url) {
 }
 
 // 글쓴이 검색용 이름 목록
+async function listMembers(env) {
+  const r = await env.DB.prepare(
+    "SELECT u.name, u.avatar_key AS avatar, u.character, (SELECT COUNT(*) FROM entries e WHERE e.user_id = u.id) AS n FROM users u ORDER BY u.name"
+  ).all();
+  return json({ members: (r.results || []).map((m) => ({ name: m.name, avatar: m.avatar || "", character: m.character || "", count: m.n || 0 })) });
+}
+
 async function listAuthors(env) {
   const { results } = await env.DB.prepare("SELECT name FROM users ORDER BY name").all();
   return json({ authors: (results || []).map((r) => r.name) });
@@ -675,6 +682,7 @@ export default {
       if (p === "/api/retry-image" && req.method === "POST") return await retryImage(req, env, user);
       if (p === "/api/delete-entry" && req.method === "POST") return await deleteEntry(req, env, user);
       if (p === "/api/entries" && req.method === "GET") return await listEntries(env, url);
+      if (p === "/api/members" && req.method === "GET") return await listMembers(env);
       if (p === "/api/authors" && req.method === "GET") return await listAuthors(env);
       if (p === "/api/update-entry" && req.method === "POST") return await updateEntry(req, env, user);
       if (p.startsWith("/api/img/") && req.method === "GET") return await image(env, decodeURIComponent(p.slice(9)));
