@@ -61,9 +61,12 @@ input[type=date]{font-family:"Noto Sans KR",sans-serif;font-size:14px;padding:6p
 .text{border:1.5px solid var(--form);min-height:160px;padding:0 10px;font-size:23px;line-height:40px;white-space:pre-wrap;word-break:keep-all;overflow-wrap:anywhere;
  background-image:repeating-linear-gradient(to bottom,transparent 0,transparent 39px,rgba(111,154,137,.55) 39px,rgba(111,154,137,.55) 40px)}
 select{font-family:"Noto Sans KR",sans-serif;font-size:14px;color:var(--ink);background:var(--card);border:1px solid var(--line2);border-radius:999px;padding:7px 12px;outline:none}
-#fbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:0 0 16px}
-#fbar input[type=date]{font-size:14px;min-width:150px}
-.dwrap{position:relative;display:inline-block}
+#fbar{display:flex;gap:6px;flex-wrap:nowrap;align-items:center;margin:0 0 16px}
+#fbar .dwrap,#fbar select{flex:1 1 0;min-width:0;width:100%}
+#fbar .dwrap input{width:100%;box-sizing:border-box}
+#fbar #fclr{flex:0 0 auto;padding:8px 6px;white-space:nowrap}
+#fbar input[type=date]{font-size:14px}
+.dwrap{position:relative;display:block}
 .dwrap .ph{position:absolute;left:16px;top:50%;transform:translateY(-50%);pointer-events:none;color:var(--muted,#8a8478);font-size:14px;display:none}
 .dwrap.empty .ph{display:block}
 .dwrap.empty input{color:transparent}
@@ -120,7 +123,7 @@ select{font-family:"Noto Sans KR",sans-serif;font-size:14px;color:var(--ink);bac
 
   <div id="v2" class="hidden">
     <div id="fbar">
-      <span class="dwrap empty" id="fdw"><input id="fd" type="date" aria-label="날짜로 찾기"><span class="ph">날짜 전체</span></span>
+      <span class="dwrap empty" id="fdw"><input id="fd" type="date" aria-label="날짜로 찾기"><span class="ph">전체 날짜</span></span>
       <select id="fa" aria-label="글쓴이로 찾기"><option value="">모든 글쓴이</option></select>
       <button id="fclr" class="ghost">초기화</button>
     </div>
