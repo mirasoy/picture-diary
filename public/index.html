@@ -390,9 +390,9 @@ $("ocs").onclick = async () => {
 // ---------- 프로필 그림 / 공지 ----------
 let myChar = "";
 let pstat = ""; // "" | busy | fail | limit
-let avBusy = false, avAgain = false, avTimer = null;
+let avBusy = false, avAgain = false, avTimer = null, avNeed = false;
 function renderPsub() {
-  const t = { busy: "프로필 그림 그리는 중...", fail: "프로필 그림을 못 그렸어. 조금 뒤에 다시 시도할게", limit: "오늘 한도라 프로필 그림은 내일 그릴게" }[pstat];
+  const t = { busy: "프로필 그림 그리는 중...", fail: "프로필 그림을 못 그렸어. 앱을 다시 열면 이어서 그릴게", limit: "오늘 한도라 프로필 그림은 내일 그릴게" }[pstat];
   $("psub").textContent = t || myChar;
 }
 function setAvatar(key) {
@@ -404,21 +404,29 @@ function setAvatar(key) {
 }
 async function syncAvatar(n) {
   if (avBusy) { avAgain = true; return; } // 이미 생성 중이면 끝나고 한 번 더 확인
-  avBusy = true;
+  avBusy = true; avNeed = true;
   clearTimeout(avTimer);
   let wait = false;
   pstat = "busy"; renderPsub();
   try {
     const r = await api("/api/avatar-sync", { method: "POST", body: "{}" });
     if (r.key) setAvatar(r.key);
-    pstat = r.state === "fail" ? "fail" : r.state === "busy" ? "busy" : "";
-    if (r.state === "busy" && (n || 0) < 8) wait = true; // 다른 기기가 그리는 중이면 잠시 뒤 다시 확인
-  } catch (e) { pstat = /한도/.test(e.message) ? "limit" : ""; }
+    if (r.state === "ok" || r.state === "none") avNeed = false;
+    pstat = r.state === "fail" || r.state === "wait" ? "fail" : r.state === "limit" ? "limit" : r.state === "busy" ? "busy" : "";
+    if (r.state === "busy") {
+      if ((n || 0) < 14) wait = true; // 다른 기기/이전 요청이 그리는 중이면 잠시 뒤 다시 확인(생성 선점은 90초 뒤 풀림)
+      else pstat = "fail";
+    }
+  } catch (e) { pstat = /한도/.test(e.message) ? "limit" : ""; } // 연결이 끊기면 앱을 다시 볼 때 이어서 시도
   renderPsub();
   avBusy = false;
   if (avAgain) { avAgain = false; syncAvatar(); }
-  else if (wait) avTimer = setTimeout(() => syncAvatar((n || 0) + 1), 12000);
+  else if (wait) avTimer = setTimeout(() => syncAvatar((n || 0) + 1), 10000);
 }
+// 폰에서 앱이 백그라운드로 갔다 돌아오면 요청이 끊겼을 수 있으니 이어서 확인
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && avNeed && !avBusy && !$("app").classList.contains("hidden")) syncAvatar();
+});
 
 let notices = [];
 const seenKey = "pd_seen_notice";

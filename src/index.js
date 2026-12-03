@@ -506,14 +506,14 @@ async function retryImage(req, env, user) {
 }
 
 // ---------- 프로필 그림 ----------
-const AVATAR_BUSY_SEC = 150; // 생성 중 표시 유지 시간(동시 접속 중복 생성 방지)
+const AVATAR_BUSY_SEC = 90; // 생성 중 표시 유지 시간(동시 접속 중복 생성 방지)
 const AVATAR_COOLDOWN_SEC = 600; // 실패 후 재시도 대기
 
 async function avatarRow(env, userId) {
   return await env.DB.prepare("SELECT character, avatar_key, avatar_char, avatar_wait FROM users WHERE id = ?").bind(userId).first();
 }
 // 접속 때 호출: 캐릭터가 있고 (그림이 없거나 캐릭터가 바뀌었으면) 새로 그림. 실패/동시 호출은 상태로 알려줌.
-async function avatarSync(env, user) {
+async function avatarSync(env, user, ctx) {
   const u = await avatarRow(env, user.id);
   if (!u || !u.character) return json({ state: "none", key: "" });
   if (u.avatar_key && u.avatar_char === u.character) return json({ state: "ok", key: u.avatar_key });
@@ -525,9 +525,19 @@ async function avatarSync(env, user) {
   if (!claim.meta || !claim.meta.changes) {
     return json({ state: u.avatar_wait - now > AVATAR_BUSY_SEC ? "wait" : "busy", key: u.avatar_key || "" });
   }
+  // 이전 생성이 선점만 하고 끝내지 못한 흔적(연결 끊김 등)이면 기록해 둠
+  if (u.avatar_wait > 0 && u.avatar_wait - now > -3600) await logError(env, user.name, "avatar", "이전 프로필 그림 생성이 끝나지 않음(연결 끊김 추정)", "");
+  // 생성 작업은 접속이 끊겨도 마저 끝내도록 waitUntil에 걸어 둠
+  const job = avatarJob(env, user, u);
+  if (ctx && ctx.waitUntil) ctx.waitUntil(job.catch(() => {}));
+  return json(await job);
+}
+
+async function avatarJob(env, user, u) {
   if (!(await bumpUsage(env, user.id))) {
     await env.DB.prepare("UPDATE users SET avatar_wait = 0 WHERE id = ?").bind(user.id).run();
-    return await limitHit(env, user);
+    await logError(env, user.name, "limit", "오늘 호출 한도 초과", "avatar");
+    return { state: "limit", key: u.avatar_key || "" };
   }
   const usedChar = u.character;
   let b64;
@@ -538,15 +548,15 @@ async function avatarSync(env, user) {
       usedChar
     );
   } catch (e) {
-    await env.DB.prepare("UPDATE users SET avatar_wait = ? WHERE id = ?").bind(now + AVATAR_COOLDOWN_SEC, user.id).run();
+    await env.DB.prepare("UPDATE users SET avatar_wait = ? WHERE id = ?").bind(nowSec() + AVATAR_COOLDOWN_SEC, user.id).run();
     const id = await logError(env, user.name, "avatar", e.message, "");
-    return json({ state: "fail", key: u.avatar_key || "", error: String(e.message).slice(0, 120) + refTag(id) });
+    return { state: "fail", key: u.avatar_key || "", error: String(e.message).slice(0, 120) + refTag(id) };
   }
   const key = `${user.id}/avatar-${randomToken().slice(0, 8)}.jpg`;
   await env.DB.prepare("INSERT INTO images (key, data, created) VALUES (?, ?, ?)").bind(key, b64, nowSec()).run();
   await env.DB.prepare("UPDATE users SET avatar_key = ?, avatar_char = ?, avatar_wait = 0 WHERE id = ?").bind(key, usedChar, user.id).run();
   if (u.avatar_key) await env.DB.prepare("DELETE FROM images WHERE key = ?").bind(u.avatar_key).run();
-  return json({ state: "ok", key });
+  return { state: "ok", key };
 }
 
 // 본인 일기만 삭제(그림 포함). 같은 날짜는 삭제 후 다시 쓸 수 있음.
@@ -620,7 +630,7 @@ async function image(env, key) {
 }
 
 export default {
-  async fetch(req, env) {
+  async fetch(req, env, ctx) {
     const url = new URL(req.url);
     const p = url.pathname;
     if (!p.startsWith("/api/")) return env.ASSETS.fetch(req);
@@ -642,7 +652,7 @@ export default {
           needAvatar: !!(a && a.character && !(a.avatar_key && a.avatar_char === a.character)),
         });
       }
-      if (p === "/api/avatar-sync" && req.method === "POST") return await avatarSync(env, user);
+      if (p === "/api/avatar-sync" && req.method === "POST") return await avatarSync(env, user, ctx);
       if (p === "/api/profile" && req.method === "POST") return await updateProfile(req, env, user);
       if (p === "/api/logout" && req.method === "POST") {
         // 이 기기 세션만 삭제 (다른 기기는 유지)
