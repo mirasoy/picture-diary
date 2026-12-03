@@ -1,11 +1,11 @@
 // 그림일기 Worker
-// 가정: 서울 날씨 고정 / 하루 1편(사용자당) / 꼬리질문 최대 2번 / 사용자당 하루 API 호출 상한 30
+// 가정: 서울 날씨 고정 / 하루 1편(사용자당) / 꼬리질문 최대 4번 / 사용자당 하루 API 호출 상한 30
 
 const CLAUDE_MODEL = "claude-haiku-5-5";
 const IMAGE_MODEL = "gpt-image-2";
 const SEOUL = { lat: 37.5665, lon: 126.978 };
 const DAILY_CALL_CAP = 30;
-const MAX_USER_TURNS = 3; // 첫 답 + 꼬리질문 답 2번
+const MAX_USER_TURNS = 5; // 첫 답 + 꼬리질문 답 4번 (그 전에도 사용자가 "일기 만들어줘"로 끝낼 수 있음)
 const PAGE_SIZE = 10;
 const MAX_TITLE = 30;
 const MAX_BODY = 600;
@@ -28,7 +28,8 @@ const CHAT_SYSTEM = `너는 사용자가 하루를 돌아보며 일기를 쓰도
 - 사용자가 이미 말한 내용을 다시 묻지 않는다. 빠진 사실(누구와, 어디서, 무엇을 먹거나 했는지, 기분이나 느낌)만 묻는다.
 - 사용자가 말하지 않은 사실을 지어내거나 단정하지 않는다.
 - 사용자의 턴이 1번째이면 반드시 꼬리질문 하나를 한다.
-- 사용자의 턴이 2번째이고 일기를 쓰기에 이미 충분하면, 질문 대신 정확히 [READY] 만 출력한다. 부족하면 꼬리질문 하나를 한다.`;
+- 사용자의 턴이 2번째 이후이고 일기를 쓰기에 이미 충분하면, 질문 대신 정확히 [READY] 만 출력한다. 부족하면 꼬리질문 하나를 한다.
+- 대화는 사용자의 5번째 턴에서 끝난다. 같은 주제를 집요하게 캐묻지 말고, 이미 물은 것은 다시 묻지 않는다.`;
 
 const FINISH_SYSTEM = `너는 대화 내용을 초등학교 1~2학년이 쓴 것 같은 그림일기 글로 정리한다.
 규칙:
@@ -170,8 +171,8 @@ function dateLabel(d) {
   return `${m}월 ${day}일`;
 }
 
-function cleanMessages(msgs) {
-  if (!Array.isArray(msgs) || msgs.length === 0 || msgs.length > 8) return null;
+function cleanMessages(msgs, trimTail) {
+  if (!Array.isArray(msgs) || msgs.length === 0 || msgs.length > 12) return null;
   const out = [];
   for (const m of msgs) {
     if (!m || (m.role !== "user" && m.role !== "assistant") || typeof m.content !== "string") return null;
@@ -181,6 +182,8 @@ function cleanMessages(msgs) {
   }
   // Claude API는 user 로 시작해야 하므로, 앞쪽 assistant(고정 인사말)는 제거
   while (out.length && out[0].role === "assistant") out.shift();
+  // 일기 만들기에서는 답을 못 받은 마지막 AI 질문은 버림
+  if (trimTail) while (out.length && out[out.length - 1].role === "assistant") out.pop();
   if (!out.length || out[out.length - 1].role !== "user") return null;
   return out;
 }
@@ -431,7 +434,7 @@ async function chat(req, env, user) {
 
 async function finish(req, env, user, ctx) {
   const body = await req.json().catch(() => null);
-  const msgs = body && cleanMessages(body.messages);
+  const msgs = body && cleanMessages(body.messages, true);
   if (!msgs || !validDate(body.date)) return json({ error: "bad request" }, 400);
   if (!user.character) return needCharacter();
   const exists = await env.DB.prepare("SELECT id FROM entries WHERE user_id = ? AND date = ?").bind(user.id, body.date).first();
@@ -671,10 +674,24 @@ async function updateEntry(req, env, user) {
   const body = b.body.replace(/\r/g, "").replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, " ").trim();
   if (!title || title.length > MAX_TITLE) return json({ error: `제목은 1~${MAX_TITLE}자로 써줘` }, 400);
   if (!body || body.length > MAX_BODY) return json({ error: `글은 1~${MAX_BODY}자로 써줘` }, 400);
-  const row = await env.DB.prepare("SELECT id FROM entries WHERE id = ? AND user_id = ?").bind(id, user.id).first();
+  const row = await env.DB.prepare("SELECT id, date, weather FROM entries WHERE id = ? AND user_id = ?").bind(id, user.id).first();
   if (!row) return json({ error: "내 일기가 아니거나 없어" }, 404);
-  await env.DB.prepare("UPDATE entries SET title = ?, body = ? WHERE id = ? AND user_id = ?").bind(title, body, id, user.id).run();
-  return json({ ok: true, title, body });
+  // 날짜 변경(선택): 오늘 이전 30일 안에서만, 같은 날 내 일기가 이미 있으면 거절. 날씨는 새 날짜로 다시 가져옴
+  let date = row.date;
+  let weather = row.weather;
+  if (b.date !== undefined && b.date !== row.date) {
+    if (typeof b.date !== "string" || !validDate(b.date)) return json({ error: "날짜는 오늘부터 30일 전까지만 고를 수 있어" }, 400);
+    const dup = await env.DB.prepare("SELECT id FROM entries WHERE user_id = ? AND date = ? AND id != ?").bind(user.id, b.date, id).first();
+    if (dup) return json({ error: "그 날짜엔 이미 내 일기가 있어" }, 409);
+    date = b.date;
+    weather = await getWeather(date); // 못 가져오면 빈 값
+  }
+  try {
+    await env.DB.prepare("UPDATE entries SET title = ?, body = ?, date = ?, weather = ? WHERE id = ? AND user_id = ?").bind(title, body, date, weather, id, user.id).run();
+  } catch (e) {
+    return json({ error: "그 날짜엔 이미 내 일기가 있어" }, 409); // 동시 요청으로 UNIQUE 충돌
+  }
+  return json({ ok: true, title, body, date, weather });
 }
 
 async function image(env, key, user) {
