@@ -46,6 +46,8 @@ const SCHEMA = [
   "CREATE TABLE IF NOT EXISTS entries (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, date TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, weather TEXT NOT NULL DEFAULT '', img_key TEXT NOT NULL DEFAULT '', created INTEGER NOT NULL, UNIQUE (user_id, date))",
   "CREATE TABLE IF NOT EXISTS usage (user_id INTEGER NOT NULL, day TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (user_id, day))",
   "CREATE TABLE IF NOT EXISTS images (key TEXT PRIMARY KEY, data TEXT NOT NULL, created INTEGER NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS viewers (owner_id INTEGER NOT NULL, viewer_id INTEGER NOT NULL, PRIMARY KEY (owner_id, viewer_id))",
+  "CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)",
   "CREATE TABLE IF NOT EXISTS errors (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, user_name TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL, message TEXT NOT NULL DEFAULT '', detail TEXT NOT NULL DEFAULT '')",
 ];
 let schemaReady = null;
@@ -56,6 +58,16 @@ function ensureSchema(env) {
       .then(() => env.DB.prepare("ALTER TABLE users ADD COLUMN avatar_key TEXT NOT NULL DEFAULT ''").run().catch(() => {}))
       .then(() => env.DB.prepare("ALTER TABLE users ADD COLUMN avatar_char TEXT NOT NULL DEFAULT ''").run().catch(() => {}))
       .then(() => env.DB.prepare("ALTER TABLE users ADD COLUMN avatar_wait INTEGER NOT NULL DEFAULT 0").run().catch(() => {}))
+      .then(async () => {
+        // 공개 대상 기능을 처음 켤 때 한 번만: 지금 있는 사람들끼리는 서로 모두 보이게 시작 (이후 새 계정은 기본 안 보임)
+        const seeded = await env.DB.prepare("SELECT v FROM meta WHERE k = 'viewers_seeded'").first();
+        if (!seeded) {
+          await env.DB.batch([
+            env.DB.prepare("INSERT OR IGNORE INTO viewers (owner_id, viewer_id) SELECT a.id, b.id FROM users a, users b WHERE a.id != b.id"),
+            env.DB.prepare("INSERT OR IGNORE INTO meta (k, v) VALUES ('viewers_seeded', '1')"),
+          ]);
+        }
+      })
       .catch((e) => {
       schemaReady = null; // 실패하면 다음 요청에서 재시도
       throw e;
@@ -584,15 +596,18 @@ async function deleteEntry(req, env, user) {
 }
 
 // 일기장 목록: 10개씩, (date, id) 커서로 다음 페이지, date/author 필터
-async function listEntries(env, url) {
+// 내가 볼 수 있는 일기: 내 일기 + 나를 보여줄 사람으로 체크한 사람의 일기
+const VISIBLE_SQL = "(e.user_id = ? OR EXISTS (SELECT 1 FROM viewers v WHERE v.owner_id = e.user_id AND v.viewer_id = ?))";
+
+async function listEntries(env, url, user) {
   const date = url.searchParams.get("date") || "";
   const author = (url.searchParams.get("author") || "").slice(0, 20);
   const cursor = url.searchParams.get("cursor") || "";
   if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) return json({ error: "bad request" }, 400);
   const m = cursor ? /^(\d{4}-\d{2}-\d{2}):(\d{1,12})$/.exec(cursor) : null;
   if (cursor && !m) return json({ error: "bad request" }, 400);
-  const where = [];
-  const binds = [];
+  const where = [VISIBLE_SQL];
+  const binds = [user.id, user.id];
   if (date) { where.push("e.date = ?"); binds.push(date); }
   if (author) { where.push("u.name = ?"); binds.push(author); }
   if (m) { where.push("(e.date < ? OR (e.date = ? AND e.id < ?))"); binds.push(m[1], m[1], Number(m[2])); }
@@ -616,9 +631,35 @@ async function listMembers(env) {
   return json({ members: (r.results || []).map((m) => ({ name: m.name, avatar: m.avatar || "" })) });
 }
 
-async function listAuthors(env) {
-  const { results } = await env.DB.prepare("SELECT name FROM users ORDER BY name").all();
+async function listAuthors(env, user) {
+  const { results } = await env.DB.prepare(
+    "SELECT name FROM users u WHERE u.id = ? OR EXISTS (SELECT 1 FROM viewers v WHERE v.owner_id = u.id AND v.viewer_id = ?) ORDER BY name"
+  )
+    .bind(user.id, user.id)
+    .all();
   return json({ authors: (results || []).map((r) => r.name) });
+}
+
+// 내 일기를 보여줄 사람 설정
+async function getViewers(env, user) {
+  const { results } = await env.DB.prepare(
+    "SELECT u.name, u.avatar_key AS avatar, EXISTS (SELECT 1 FROM viewers v WHERE v.owner_id = ? AND v.viewer_id = u.id) AS allowed FROM users u WHERE u.id != ? ORDER BY u.name"
+  )
+    .bind(user.id, user.id)
+    .all();
+  return json({ members: (results || []).map((m) => ({ name: m.name, avatar: m.avatar || "", allowed: !!m.allowed })) });
+}
+async function setViewers(req, env, user) {
+  const b = await req.json().catch(() => null);
+  if (!b || !Array.isArray(b.names) || b.names.length > 100) return json({ error: "bad request" }, 400);
+  const names = [...new Set(b.names.filter((n) => typeof n === "string").map((n) => n.slice(0, 20)))];
+  const { results } = await env.DB.prepare("SELECT id, name FROM users WHERE id != ?").bind(user.id).all();
+  const byName = new Map((results || []).map((r) => [r.name, r.id]));
+  const ids = names.filter((n) => byName.has(n)).map((n) => byName.get(n));
+  const stmts = [env.DB.prepare("DELETE FROM viewers WHERE owner_id = ?").bind(user.id)];
+  for (const id of ids) stmts.push(env.DB.prepare("INSERT OR IGNORE INTO viewers (owner_id, viewer_id) VALUES (?, ?)").bind(user.id, id));
+  await env.DB.batch(stmts);
+  return json({ ok: true, count: ids.length });
 }
 
 // 내 일기의 제목/글만 수정 (그림은 수정 불가)
@@ -636,8 +677,14 @@ async function updateEntry(req, env, user) {
   return json({ ok: true, title, body });
 }
 
-async function image(env, key) {
+async function image(env, key, user) {
   if (!/^\d+\/(\d{4}-\d{2}-\d{2}|avatar)-[0-9a-f]{8}\.jpg$/.test(key)) return new Response("not found", { status: 404 });
+  // 일기 그림은 주인 본인이거나 주인이 나를 보여줄 사람으로 체크했을 때만 (프로필 그림은 모두에게)
+  const ownerId = Number(key.split("/")[0]);
+  if (!key.includes("/avatar-") && ownerId !== user.id) {
+    const ok = await env.DB.prepare("SELECT 1 AS ok FROM viewers WHERE owner_id = ? AND viewer_id = ?").bind(ownerId, user.id).first();
+    if (!ok) return new Response("not found", { status: 404 });
+  }
   const row = await env.DB.prepare("SELECT data FROM images WHERE key = ?").bind(key).first();
   if (!row) return new Response("not found", { status: 404 });
   const bin = atob(row.data);
@@ -680,11 +727,13 @@ export default {
       if (p === "/api/finish" && req.method === "POST") return await finish(req, env, user, ctx);
       if (p === "/api/retry-image" && req.method === "POST") return await retryImage(req, env, user);
       if (p === "/api/delete-entry" && req.method === "POST") return await deleteEntry(req, env, user);
-      if (p === "/api/entries" && req.method === "GET") return await listEntries(env, url);
+      if (p === "/api/entries" && req.method === "GET") return await listEntries(env, url, user);
+      if (p === "/api/viewers" && req.method === "GET") return await getViewers(env, user);
+      if (p === "/api/set-viewers" && req.method === "POST") return await setViewers(req, env, user);
       if (p === "/api/members" && req.method === "GET") return await listMembers(env);
-      if (p === "/api/authors" && req.method === "GET") return await listAuthors(env);
+      if (p === "/api/authors" && req.method === "GET") return await listAuthors(env, user);
       if (p === "/api/update-entry" && req.method === "POST") return await updateEntry(req, env, user);
-      if (p.startsWith("/api/img/") && req.method === "GET") return await image(env, decodeURIComponent(p.slice(9)));
+      if (p.startsWith("/api/img/") && req.method === "GET") return await image(env, decodeURIComponent(p.slice(9)), user);
       return json({ error: "not found" }, 404);
     } catch (e) {
       console.error("server error:", p, String(e && e.message).slice(0, 300));

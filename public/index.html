@@ -110,6 +110,13 @@ select{font-family:"Noto Sans KR",sans-serif;font-size:14px;color:var(--ink);bac
 #pmn{margin-bottom:16px}
 #pmx{position:absolute;top:8px;right:8px}
 .au{cursor:pointer}
+.vw{display:flex;flex-direction:column;gap:2px}
+.vw label{display:flex;align-items:center;gap:12px;padding:8px 2px;font-size:18px;cursor:pointer}
+.vw .vc{width:38px;height:38px;border-radius:50%;border:1.5px solid var(--line2);background:var(--card);overflow:hidden;flex:0 0 auto}
+.vw .vc img{width:100%;height:100%;object-fit:cover;display:block}
+.vw .vn{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vw input[type=checkbox]{width:24px;height:24px;flex:0 0 auto;accent-color:var(--ink);padding:0;border-radius:6px;box-shadow:none}
+.vhint{font-family:"Noto Sans KR",sans-serif;font-size:12px;color:var(--soft);margin:2px 0 8px;line-height:1.5}
 .au{display:flex;align-items:center;gap:6px}
 .ac{width:28px;height:28px;border-radius:50%;border:1px solid var(--form);background:#fff;overflow:hidden;flex:0 0 auto}
 .ac img{width:100%;height:100%;object-fit:cover;display:block}
@@ -177,6 +184,12 @@ select{font-family:"Noto Sans KR",sans-serif;font-size:14px;color:var(--ink);bac
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg>
           <span id="bdot" class="dot hidden"></span>
         </button>
+      </div>
+      <div class="pcard">
+        <p class="lb">내 일기를 보여줄 사람</p>
+        <div class="vhint">체크한 사람만 내 일기를 볼 수 있어. 새로 들어온 사람은 체크하기 전까지 안 보여. 바꾸면 예전 일기에도 바로 적용돼.</div>
+        <div class="vw" id="vw"></div>
+        <div class="err" id="vne" style="min-height:0"></div>
       </div>
       <div class="pcard">
         <p class="lb">그림에 나올 내 캐릭터</p>
@@ -416,7 +429,7 @@ function tab(n) {
   $("t2").classList.toggle("on", n === 2);
   $("t3").classList.toggle("on", n === 3);
   $("pe").textContent = "";
-  if (n === 3) showNews(false);
+  if (n === 3) { showNews(false); loadViewers(); }
   if (n === 2) { loadAuthors(); loadFeed(true); }
   if (n === 1 && !msgs.length) {
     if (!$("log").children.length) resetChat();
@@ -545,6 +558,41 @@ async function openMember(name) {
 $("pmx").onclick = () => $("pm").classList.add("hidden");
 $("pm").onclick = (ev) => { if (ev.target === $("pm")) $("pm").classList.add("hidden"); };
 
+// ---------- 내 일기를 보여줄 사람 ----------
+let vSaving = false, vAgain = false;
+function viewerNames() { return [...document.querySelectorAll("#vw input:checked")].map((i) => i.dataset.name); }
+async function saveViewers() {
+  if (vSaving) { vAgain = true; return; }
+  vSaving = true;
+  try {
+    await api("/api/set-viewers", { method: "POST", body: JSON.stringify({ names: viewerNames() }) });
+    $("vne").style.color = "#3d6b45"; $("vne").textContent = "저장됨";
+    feed.authorsLoaded = false;
+  } catch (e) { $("vne").style.color = ""; $("vne").textContent = e.message; }
+  vSaving = false;
+  if (vAgain) { vAgain = false; saveViewers(); }
+}
+async function loadViewers() {
+  let list = [];
+  try { list = (await api("/api/viewers")).members || []; } catch (_) { return; }
+  const box = $("vw");
+  box.textContent = "";
+  $("vne").textContent = "";
+  if (!list.length) { box.appendChild(mk("div", "vhint", "아직 다른 사람이 없어")); return; }
+  for (const m of list) {
+    const lb = mk("label");
+    const c = mk("span", "vc");
+    if (m.avatar) { const i = document.createElement("img"); i.alt = ""; i.src = "/api/img/" + encodeURIComponent(m.avatar); c.appendChild(i); }
+    lb.appendChild(c);
+    lb.appendChild(mk("span", "vn", m.name));
+    const cb = document.createElement("input");
+    cb.type = "checkbox"; cb.checked = !!m.allowed; cb.dataset.name = m.name;
+    cb.onchange = saveViewers;
+    lb.appendChild(cb);
+    box.appendChild(lb);
+  }
+}
+
 function note(msg, bad) { const e = $("pe"); e.style.color = bad ? "" : "#3d6b45"; e.textContent = msg; }
 $("pcs").onclick = async () => {
   try {
@@ -590,9 +638,9 @@ function fillAuthors(names) {
   add(myName, "내 일기만");
   for (const n of names) if (n !== myName) add(n, n);
   sel.value = keep;
+  if (sel.value !== keep) sel.value = ""; // 더는 볼 수 없는 글쓴이를 골라 둔 경우
 }
 async function loadAuthors() {
-  if (feed.authorsLoaded) return;
   try { const { authors } = await api("/api/authors"); fillAuthors(authors || []); feed.authorsLoaded = true; } catch (_) {}
 }
 
