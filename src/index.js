@@ -27,8 +27,7 @@ const CHAT_SYSTEM = `너는 사용자가 하루를 돌아보며 일기를 쓰도
 - 한국어 반말로, 한 번에 질문은 딱 하나만, 한두 문장으로 짧게 말한다.
 - 사용자가 이미 말한 내용을 다시 묻지 않는다. 빠진 사실(누구와, 어디서, 무엇을 먹거나 했는지, 기분이나 느낌)만 묻는다.
 - 사용자가 말하지 않은 사실을 지어내거나 단정하지 않는다.
-- 사용자가 말한 내용이 일기를 쓰기에 이미 충분히 자세하면(몇 시간대의 활동, 먹은 것, 만난 사람, 기분이 담겼으면), 질문 대신 정확히 [READY] 만 출력한다.
-- 그렇지 않으면 꼬리질문 하나를 한다. 사용자의 턴이 1번째이고 내용이 짧으면 반드시 꼬리질문을 한다.
+- 사용자가 얼마나 많이 말했든 항상 꼬리질문 하나를 한다. 대화를 끝내거나 일기를 쓰자고 말하지 않는다. (끝내는 것은 사용자가 버튼으로 정한다.)
 - 대화는 사용자의 5번째 턴에서 끝난다. 같은 주제를 집요하게 캐묻지 말고, 이미 물은 것은 다시 묻지 않는다.`;
 
 const FINISH_SYSTEM = `너는 대화 내용을 초등학교 1~2학년이 쓴 것 같은 그림일기 글로 정리한다.
@@ -428,9 +427,10 @@ async function chat(req, env, user) {
     const id = await logError(env, user.name, "chat", e.message, "");
     return json({ error: "대화 생성 실패 (" + String(e.message).slice(0, 100) + ")" + refTag(id) }, 502);
   }
-  if (reply.includes("[READY]")) return json({ done: true }); // 이미 충분하면 몇 번째 턴이든 바로 일기로
-  if (!reply.trim()) await logError(env, user.name, "chat", "AI가 빈 답을 줘서 기본 질문으로 대체", "턴 " + userTurns);
-  return json({ done: false, reply: reply.trim() || "그다음엔 어땠어?" });
+  // 대화는 5번째 사용자 턴까지 계속되고, 그 전에 끝내는 건 사용자의 "일기 만들어줘" 버튼뿐 (AI가 스스로 끝내지 않음)
+  const text = reply.replace("[READY]", "").trim();
+  if (!text) await logError(env, user.name, "chat", "AI가 빈 답을 줘서 기본 질문으로 대체", "턴 " + userTurns + " 원문: " + reply.slice(0, 100));
+  return json({ done: false, reply: text || "그다음엔 어땠어?" });
 }
 
 async function finish(req, env, user, ctx) {
