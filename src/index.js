@@ -6,6 +6,9 @@ const IMAGE_MODEL = "gpt-image-2";
 const SEOUL = { lat: 37.5665, lon: 126.978 };
 const DAILY_CALL_CAP = 30;
 const MAX_USER_TURNS = 3; // 첫 답 + 꼬리질문 답 2번
+const PAGE_SIZE = 10;
+const MAX_TITLE = 30;
+const MAX_BODY = 600;
 const MAX_MSG_CHARS = 1000;
 const MAX_CHARACTER = 80; // 캐릭터 설명 글자수 상한(프롬프트에 그대로 들어가므로 짧게)
 const MIN_CHARACTER = 2;
@@ -192,7 +195,7 @@ function parseDiaryJson(raw) {
   // 문자열 안의 줄바꿈 같은 제어문자는 JSON.parse가 거부하므로 공백으로 치환
   const o = JSON.parse(raw.slice(s, e + 1).replace(/[\u0000-\u001f]/g, " "));
   if (![o.title, o.text, o.scene].every((v) => typeof v === "string" && v.trim())) throw new Error("bad fields");
-  return { title: o.title.trim().slice(0, 30), text: o.text.trim().slice(0, 600), scene: o.scene.trim().slice(0, 400) };
+  return { title: o.title.trim().slice(0, MAX_TITLE), text: o.text.trim().slice(0, MAX_BODY), scene: o.scene.trim().slice(0, 400) };
 }
 
 function transcriptPrompt(messages) {
@@ -512,11 +515,51 @@ async function deleteEntry(req, env, user) {
   return json({ ok: true });
 }
 
-async function listEntries(env) {
-  const { results } = await env.DB.prepare(
-    "SELECT e.id, u.name AS author, e.date, e.title, e.body, e.weather, e.img_key FROM entries e JOIN users u ON u.id = e.user_id ORDER BY e.date DESC, e.id DESC LIMIT 60"
-  ).all();
-  return json({ entries: results });
+// 일기장 목록: 10개씩, (date, id) 커서로 다음 페이지, date/author 필터
+async function listEntries(env, url) {
+  const date = url.searchParams.get("date") || "";
+  const author = (url.searchParams.get("author") || "").slice(0, 20);
+  const cursor = url.searchParams.get("cursor") || "";
+  if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) return json({ error: "bad request" }, 400);
+  const m = cursor ? /^(\d{4}-\d{2}-\d{2}):(\d{1,12})$/.exec(cursor) : null;
+  if (cursor && !m) return json({ error: "bad request" }, 400);
+  const where = [];
+  const binds = [];
+  if (date) { where.push("e.date = ?"); binds.push(date); }
+  if (author) { where.push("u.name = ?"); binds.push(author); }
+  if (m) { where.push("(e.date < ? OR (e.date = ? AND e.id < ?))"); binds.push(m[1], m[1], Number(m[2])); }
+  const sql =
+    "SELECT e.id, u.name AS author, e.date, e.title, e.body, e.weather, e.img_key FROM entries e JOIN users u ON u.id = e.user_id" +
+    (where.length ? " WHERE " + where.join(" AND ") : "") +
+    " ORDER BY e.date DESC, e.id DESC LIMIT ?";
+  binds.push(PAGE_SIZE + 1);
+  const { results } = await env.DB.prepare(sql).bind(...binds).all();
+  const rows = results || [];
+  const more = rows.length > PAGE_SIZE;
+  const entries = more ? rows.slice(0, PAGE_SIZE) : rows;
+  const last = entries[entries.length - 1];
+  return json({ entries, next: more && last ? last.date + ":" + last.id : null });
+}
+
+// 글쓴이 검색용 이름 목록
+async function listAuthors(env) {
+  const { results } = await env.DB.prepare("SELECT name FROM users ORDER BY name").all();
+  return json({ authors: (results || []).map((r) => r.name) });
+}
+
+// 내 일기의 제목/글만 수정 (그림은 수정 불가)
+async function updateEntry(req, env, user) {
+  const b = await req.json().catch(() => null);
+  const id = b && Number.isInteger(b.id) ? b.id : null;
+  if (id === null || typeof b.title !== "string" || typeof b.body !== "string") return json({ error: "bad request" }, 400);
+  const title = b.title.replace(/[\u0000-\u001f\u007f]/g, " ").trim();
+  const body = b.body.replace(/\r/g, "").replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, " ").trim();
+  if (!title || title.length > MAX_TITLE) return json({ error: `제목은 1~${MAX_TITLE}자로 써줘` }, 400);
+  if (!body || body.length > MAX_BODY) return json({ error: `글은 1~${MAX_BODY}자로 써줘` }, 400);
+  const row = await env.DB.prepare("SELECT id FROM entries WHERE id = ? AND user_id = ?").bind(id, user.id).first();
+  if (!row) return json({ error: "내 일기가 아니거나 없어" }, 404);
+  await env.DB.prepare("UPDATE entries SET title = ?, body = ? WHERE id = ? AND user_id = ?").bind(title, body, id, user.id).run();
+  return json({ ok: true, title, body });
 }
 
 async function image(env, key) {
@@ -555,7 +598,9 @@ export default {
       if (p === "/api/finish" && req.method === "POST") return await finish(req, env, user);
       if (p === "/api/retry-image" && req.method === "POST") return await retryImage(req, env, user);
       if (p === "/api/delete-entry" && req.method === "POST") return await deleteEntry(req, env, user);
-      if (p === "/api/entries" && req.method === "GET") return await listEntries(env);
+      if (p === "/api/entries" && req.method === "GET") return await listEntries(env, url);
+      if (p === "/api/authors" && req.method === "GET") return await listAuthors(env);
+      if (p === "/api/update-entry" && req.method === "POST") return await updateEntry(req, env, user);
       if (p.startsWith("/api/img/") && req.method === "GET") return await image(env, decodeURIComponent(p.slice(9)));
       return json({ error: "not found" }, 404);
     } catch (e) {

@@ -60,6 +60,14 @@ input[type=date]{font-family:"Noto Sans KR",sans-serif;font-size:14px;padding:6p
 .draw img{width:100%;height:100%;object-fit:contain}
 .text{border:1.5px solid var(--form);min-height:160px;padding:0 10px;font-size:23px;line-height:40px;white-space:pre-wrap;word-break:keep-all;overflow-wrap:anywhere;
  background-image:repeating-linear-gradient(to bottom,transparent 0,transparent 39px,rgba(111,154,137,.55) 39px,rgba(111,154,137,.55) 40px)}
+select{font-family:"Noto Sans KR",sans-serif;font-size:14px;color:var(--ink);background:var(--card);border:1px solid var(--line2);border-radius:999px;padding:7px 12px;outline:none}
+#fbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:0 0 16px}
+#fbar input[type=date]{font-size:14px}
+#fstat{text-align:center;font-family:"Noto Sans KR",sans-serif;font-size:12px;color:var(--soft);padding:8px 0 24px;min-height:40px}
+#ex{margin-top:14px;padding:14px;border:1px dashed var(--line2);border-radius:14px;font-family:"Noto Sans KR",sans-serif;font-size:14px;line-height:1.5}
+.fhead .cell.title input{display:inline-block;width:calc(100% - 46px);font-size:22px;padding:2px 8px;border-radius:6px;vertical-align:baseline}
+.text.ta{display:block;width:100%;resize:vertical;border-radius:2px;padding:0 10px;min-height:200px;background-attachment:local;font-family:inherit}
+.pfoot .btns{display:flex;gap:6px}
 .pfoot{display:flex;justify-content:space-between;align-items:center;margin-top:8px;min-height:34px}
 .pfoot .hw{font-size:20px}
 .foot{font-family:"Noto Sans KR",sans-serif;font-size:11px;color:#a29b88;margin-top:34px;text-align:center}
@@ -103,9 +111,18 @@ input[type=date]{font-family:"Noto Sans KR",sans-serif;font-size:14px;padding:6p
     <div class="err" id="ce"></div>
     <div class="row hidden" id="rf"><button id="rfb" class="p">일기 다시 만들기</button></div>
     <div class="row hidden" id="again"><button id="againb">다른 날 일기 쓰기</button></div>
+    <div id="ex" class="hidden"><div id="exm"></div><div class="row"><button id="exb" class="p">일기장에서 보기</button></div></div>
   </div>
 
-  <div id="v2" class="hidden"></div>
+  <div id="v2" class="hidden">
+    <div id="fbar">
+      <input id="fd" type="date" aria-label="날짜로 찾기">
+      <select id="fa" aria-label="글쓴이로 찾기"><option value="">모든 글쓴이</option></select>
+      <button id="fclr" class="ghost">초기화</button>
+    </div>
+    <div id="flist"></div>
+    <div id="fstat"></div>
+  </div>
 
   <div id="v3" class="hidden">
     <p class="lb">그림에 나올 내 캐릭터</p>
@@ -174,14 +191,46 @@ function greeting(d) {
   return m + "월 " + day + "일에 뭐 했어?";
 }
 
+// 날짜 라벨: 오늘 / 어제 / N월 N일
+function dateLabel(d) {
+  if (d === todayStr) return "오늘";
+  if (d === new Date(Date.parse(todayStr) - 86400000).toISOString().slice(0, 10)) return "어제";
+  const [, m, day] = d.split("-").map(Number);
+  return m + "월 " + day + "일";
+}
+
+// 대화 시작 전에 선택한 날짜의 내 일기가 이미 있는지 확인 (있으면 입력창 대신 안내)
+let exGen = 0;
+async function checkDate() {
+  const d = $("dt").value || todayStr;
+  const gen = ++exGen;
+  try {
+    const r = await api("/api/entries?date=" + d + "&author=" + encodeURIComponent(myName));
+    if (gen !== exGen || msgs.length) return;
+    if (r.entries && r.entries.length) {
+      $("inbox").classList.add("hidden");
+      $("again").classList.add("hidden");
+      $("rf").classList.add("hidden");
+      $("exm").textContent = dateLabel(d) + " 일기는 이미 있어. 일기장에서 글은 수정할 수 있어.";
+      $("ex").classList.remove("hidden");
+    } else {
+      $("ex").classList.add("hidden");
+      $("inbox").classList.remove("hidden");
+    }
+  } catch (_) { /* 확인 실패해도 쓰기는 막지 않음 (서버가 중복을 막음) */ }
+}
+$("exb").onclick = () => { $("fd").value = $("dt").value || todayStr; $("fa").value = myName; tab(2); };
+
 function resetChat() {
   msgs = [];
   $("dt").disabled = false;
   $("rf").classList.add("hidden");
   $("again").classList.add("hidden");
+  $("ex").classList.add("hidden");
   $("log").textContent = "";
   $("inbox").classList.remove("hidden");
   bubble(greeting($("dt").value || todayStr), false);
+  checkDate();
 }
 $("dt").onchange = () => { if (!msgs.length && $("dt").value) resetChat(); };
 
@@ -194,6 +243,8 @@ async function boot() {
     $("pc").value = me.character || "";
     bindCounter("pc", "pcn");
     bindCounter("oc", "ocn");
+    fillAuthors([]);
+    $("fd").max = me.today;
     const dt = $("dt");
     dt.value = me.today;
     dt.max = me.today;
@@ -267,8 +318,11 @@ function tab(n) {
   $("t2").classList.toggle("on", n === 2);
   $("t3").classList.toggle("on", n === 3);
   $("pe").textContent = "";
-  if (n === 2) loadFeed();
-  if (n === 1 && !msgs.length && !$("log").children.length) resetChat();
+  if (n === 2) { loadAuthors(); loadFeed(true); }
+  if (n === 1 && !msgs.length) {
+    if (!$("log").children.length) resetChat();
+    else if ($("again").classList.contains("hidden")) checkDate(); // 일기장에서 지우고 돌아온 경우 등
+  }
 }
 $("t1").onclick = () => tab(1);
 $("t2").onclick = () => tab(2);
@@ -307,64 +361,167 @@ function mk(tag, cls, text) {
   return e;
 }
 
-async function loadFeed() {
-  const box = $("v2");
-  box.textContent = "";
-  try {
-    const { entries } = await api("/api/entries");
-    if (!entries.length) { box.appendChild(mk("p", "lb", "아직 일기가 없어")); return; }
-    const dow = ["일","월","화","수","목","금","토"];
-    for (const e of entries) {
-      const [y, m, d] = e.date.split("-").map(Number);
-      const w = dow[new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
-      const pg = mk("div", "page");
-      const head = mk("div", "fhead");
-      const cell = (cls, parts) => {
-        const c = mk("div", "cell " + cls);
-        for (const [t, v] of parts) c.appendChild(mk("span", t, v));
-        head.appendChild(c);
-      };
-      cell("date", [["hw", String(y)], ["pl", "년"], ["hw", String(m)], ["pl", "월"], ["hw", String(d)], ["pl", "일"], ["hw", w], ["pl", "요일"]]);
-      cell("weather", [["pl", "날씨"], ["hw", e.weather || ""]]);
-      cell("title", [["pl", "제목"], ["hw", e.title]]);
-      pg.appendChild(head);
-      const dr = mk("div", "draw");
-      if (e.img_key) {
-        const im = document.createElement("img");
-        im.src = "/api/img/" + e.img_key;
-        im.alt = "";
-        dr.appendChild(im);
-      } else if (e.author === myName) {
-        const b = mk("button", "", "그림 다시 그리기");
-        b.onclick = async () => {
-          b.disabled = true; b.textContent = "그리는 중... (1분쯤)";
-          try { await api("/api/retry-image", { method: "POST", body: JSON.stringify({ date: e.date }) }); loadFeed(); }
-          catch (err) { b.disabled = false; b.textContent = "실패: " + err.message + " (다시 누르기)"; }
-        };
-        dr.appendChild(b);
-      }
-      pg.appendChild(dr);
-      pg.appendChild(mk("div", "text", e.body));
-      const foot = mk("div", "pfoot");
-      const au = mk("span");
-      au.appendChild(mk("span", "pl", "글쓴이 "));
-      au.appendChild(mk("span", "hw", e.author));
-      foot.appendChild(au);
-      pg.appendChild(foot);
-      if (e.author === myName) {
-        const del = mk("button", "ghost del", "삭제");
-        del.onclick = async () => {
-          if (!confirm(e.date + " 일기를 삭제할까? 되돌릴 수 없어.")) return;
-          del.disabled = true;
-          try { await api("/api/delete-entry", { method: "POST", body: JSON.stringify({ id: e.id }) }); loadFeed(); }
-          catch (err) { del.disabled = false; del.textContent = "실패: " + err.message; }
-        };
-        foot.appendChild(del);
-      }
-      box.appendChild(pg);
-    }
-  } catch (e) { box.appendChild(mk("p", "err", e.message)); }
+// ---------- 일기장: 10개씩 + 무한 스크롤 + 날짜/글쓴이 검색 ----------
+const DOW = ["일", "월", "화", "수", "목", "금", "토"];
+const feed = { next: null, loading: false, done: false, err: false, gen: 0, authorsLoaded: false };
+
+function fillAuthors(names) {
+  const sel = $("fa");
+  const keep = sel.value;
+  sel.textContent = "";
+  const add = (v, t) => { const o = document.createElement("option"); o.value = v; o.textContent = t; sel.appendChild(o); };
+  add("", "모든 글쓴이");
+  add(myName, "내 일기만");
+  for (const n of names) if (n !== myName) add(n, n);
+  sel.value = keep;
 }
+async function loadAuthors() {
+  if (feed.authorsLoaded) return;
+  try { const { authors } = await api("/api/authors"); fillAuthors(authors || []); feed.authorsLoaded = true; } catch (_) {}
+}
+
+function renderEntry(e, editing) {
+  const [y, m, d] = e.date.split("-").map(Number);
+  const w = DOW[new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
+  const mine = e.author === myName;
+  const pg = mk("div", "page");
+  const head = mk("div", "fhead");
+  const cell = (cls, parts) => {
+    const c = mk("div", "cell " + cls);
+    for (const [t, v] of parts) c.appendChild(mk("span", t, v));
+    head.appendChild(c);
+  };
+  cell("date", [["hw", String(y)], ["pl", "년"], ["hw", String(m)], ["pl", "월"], ["hw", String(d)], ["pl", "일"], ["hw", w], ["pl", "요일"]]);
+  cell("weather", [["pl", "날씨"], ["hw", e.weather || ""]]);
+  const tc = mk("div", "cell title");
+  tc.appendChild(mk("span", "pl", "제목"));
+  let ti = null;
+  if (editing) {
+    ti = document.createElement("input");
+    ti.value = e.title;
+    ti.maxLength = 30;
+    tc.appendChild(ti);
+  } else {
+    tc.appendChild(mk("span", "hw", e.title));
+  }
+  head.appendChild(tc);
+  pg.appendChild(head);
+
+  const dr = mk("div", "draw");
+  if (e.img_key) {
+    const im = document.createElement("img");
+    im.src = "/api/img/" + e.img_key;
+    im.alt = "";
+    dr.appendChild(im);
+  } else if (mine) {
+    const b = mk("button", "", "그림 다시 그리기");
+    b.onclick = async () => {
+      b.disabled = true; b.textContent = "그리는 중... (1분쯤)";
+      try { await api("/api/retry-image", { method: "POST", body: JSON.stringify({ date: e.date }) }); await refreshEntry(pg, e); }
+      catch (err) { b.disabled = false; b.textContent = "실패: " + err.message + " (다시 누르기)"; }
+    };
+    dr.appendChild(b);
+  }
+  pg.appendChild(dr);
+
+  let ta = null;
+  if (editing) {
+    ta = document.createElement("textarea");
+    ta.className = "text ta";
+    ta.value = e.body;
+    ta.maxLength = 600;
+    pg.appendChild(ta);
+  } else {
+    pg.appendChild(mk("div", "text", e.body));
+  }
+
+  const foot = mk("div", "pfoot");
+  const au = mk("span");
+  au.appendChild(mk("span", "pl", "글쓴이 "));
+  au.appendChild(mk("span", "hw", e.author));
+  foot.appendChild(au);
+  const err = mk("div", "err");
+  if (mine) {
+    const btns = mk("div", "btns");
+    if (editing) {
+      const cancel = mk("button", "ghost", "취소");
+      cancel.onclick = () => pg.replaceWith(renderEntry(e, false));
+      const save = mk("button", "p", "저장");
+      save.onclick = async () => {
+        save.disabled = true; err.textContent = "";
+        try {
+          const r = await api("/api/update-entry", { method: "POST", body: JSON.stringify({ id: e.id, title: ti.value, body: ta.value }) });
+          e.title = r.title; e.body = r.body;
+          pg.replaceWith(renderEntry(e, false));
+        } catch (x) { save.disabled = false; err.textContent = x.message; }
+      };
+      btns.appendChild(cancel);
+      btns.appendChild(save);
+    } else {
+      const edit = mk("button", "ghost", "수정");
+      edit.onclick = () => pg.replaceWith(renderEntry(e, true));
+      const del = mk("button", "ghost del", "삭제");
+      del.onclick = async () => {
+        if (!confirm(e.date + " 일기를 삭제할까? 되돌릴 수 없어.")) return;
+        del.disabled = true;
+        try {
+          await api("/api/delete-entry", { method: "POST", body: JSON.stringify({ id: e.id }) });
+          pg.remove();
+          if (!$("flist").children.length && feed.done) $("fstat").textContent = "일기가 없어";
+          maybeMore();
+        } catch (x) { del.disabled = false; del.textContent = "실패: " + x.message; }
+      };
+      btns.appendChild(edit);
+      btns.appendChild(del);
+    }
+    foot.appendChild(btns);
+  }
+  pg.appendChild(foot);
+  if (editing) pg.appendChild(err);
+  return pg;
+}
+
+// 그림만 다시 그린 뒤, 그 일기 한 장만 다시 불러와 제자리에서 교체
+async function refreshEntry(pg, e) {
+  const r = await api("/api/entries?date=" + e.date + "&author=" + encodeURIComponent(e.author));
+  const ne = (r.entries || [])[0];
+  if (ne) pg.replaceWith(renderEntry(ne, false));
+}
+
+async function loadFeed(reset) {
+  if (reset) { feed.next = null; feed.done = false; feed.err = false; feed.loading = false; feed.gen++; $("flist").textContent = ""; }
+  if (feed.loading || feed.done || feed.err) return;
+  const gen = feed.gen;
+  feed.loading = true;
+  $("fstat").textContent = "불러오는 중...";
+  try {
+    const q = new URLSearchParams();
+    if ($("fd").value) q.set("date", $("fd").value);
+    if ($("fa").value) q.set("author", $("fa").value);
+    if (feed.next) q.set("cursor", feed.next);
+    const d = await api("/api/entries?" + q.toString());
+    if (gen !== feed.gen) return;
+    for (const e of d.entries) $("flist").appendChild(renderEntry(e, false));
+    feed.next = d.next;
+    feed.done = !d.next;
+    $("fstat").textContent = feed.done ? ($("flist").children.length ? "여기까지야" : "일기가 없어") : "";
+  } catch (err) {
+    if (gen === feed.gen) { feed.err = true; $("fstat").textContent = err.message + " (눌러서 다시 시도)"; }
+  } finally {
+    if (gen === feed.gen) { feed.loading = false; setTimeout(maybeMore, 0); }
+  }
+}
+
+// 목록 끝이 화면 근처에 오면 다음 10개
+function maybeMore() {
+  if ($("v2").classList.contains("hidden") || feed.loading || feed.done || feed.err) return;
+  if ($("fstat").getBoundingClientRect().top < window.innerHeight + 500) loadFeed(false);
+}
+window.addEventListener("scroll", maybeMore, { passive: true });
+$("fstat").onclick = () => { if (feed.err) { feed.err = false; loadFeed(false); } };
+$("fd").onchange = () => loadFeed(true);
+$("fa").onchange = () => loadFeed(true);
+$("fclr").onclick = () => { $("fd").value = ""; $("fa").value = ""; loadFeed(true); };
 
 boot();
 </script>
