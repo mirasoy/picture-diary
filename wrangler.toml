@@ -28,16 +28,16 @@ run_worker_first = ["/api/*"]
 binding = "DB"
 database_name = "picture-diary-db2"
 
-# 세 번째 환경(엄마와 쓰는 일기장). 만드는 법은 group2와 같고 배포 명령만 다름:
-# `npx wrangler deploy --env mom`
-[env.mom]
-name = "mom-diary"
+# 세 번째 환경(엄마와 같이 쓰는 일기장). 만드는 법은 group2와 같고 배포 명령만 다름:
+# `npx wrangler deploy --env our`
+[env.our]
+name = "our-diary"
 
-[env.mom.assets]
+[env.our.assets]
 directory = "./public"
 binding = "ASSETS"
 run_worker_first = ["/api/*"]
 
-[[env.mom.d1_databases]]
+[[env.our.d1_databases]]
 binding = "DB"
-database_name = "mom-diary-db"
+database_name = "our-diary-db"
