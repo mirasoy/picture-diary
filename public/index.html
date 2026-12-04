@@ -118,6 +118,7 @@ select{font-family:"Noto Sans KR",sans-serif;font-size:14px;color:var(--ink);bac
 .text.ta{display:block;width:100%;resize:vertical;border-radius:2px;padding:0 10px;min-height:200px;background-attachment:local;font-family:inherit}
 .pfoot .btns{display:flex;gap:2px;margin-left:auto}
 .pfoot .btns button{padding:6px 8px}
+.pfoot .btns button.ex{display:flex;align-items:center;justify-content:center;padding:6px 9px}
 .pfoot{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:4px 6px;margin-top:8px;min-height:34px}
 .pfoot .au{white-space:nowrap;flex:0 0 auto}
 .pfoot .hw{font-size:20px}
@@ -140,21 +141,6 @@ select{font-family:"Noto Sans KR",sans-serif;font-size:14px;color:var(--ink);bac
 .ac{width:28px;height:28px;border-radius:50%;border:1px solid var(--form);background:#fff;overflow:hidden;flex:0 0 auto}
 .ac img{width:100%;height:100%;object-fit:cover;display:block}
 .foot{font-family:"Noto Sans KR",sans-serif;font-size:11px;color:#a29b88;margin-top:34px;text-align:center}
-
-/* 내보내기(인쇄/PDF): 고른 한 장만, 흰 종이에, 버튼과 그림자 없이 */
-@page{size:A4 portrait;margin:10mm}
-@media print{
-  html,body{background:#fff!important;background-image:none!important}
-  body{margin:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-  .wrap{max-width:none;padding:0;margin:0}
-  .tabs,#fbar,#fstat,.foot,#inbox,#v1,#v3,#login,#onboard,#pm,.pfoot .btns,.draw button,.err{display:none!important}
-  #flist>.page:not(.pp){display:none!important}
-  #flist>.page.pp{display:block;box-shadow:none;margin:0 auto;max-width:190mm;width:100%;padding:0;border-radius:0;background:#fff;break-inside:avoid;page-break-inside:avoid}
-  /* 최대 길이(600자)도 한 장에 들어가도록 그림 칸 높이와 글자 크기를 줄임 */
-  .pp .draw{aspect-ratio:auto;height:72mm;margin:6px 0}
-  .pp .text{font-size:18px;line-height:28px;min-height:0;background-image:repeating-linear-gradient(to bottom,transparent 0,transparent 27px,rgba(111,154,137,.55) 27px,rgba(111,154,137,.55) 28px)}
-  .au{cursor:default}
-}
 </style>
 </head>
 <body>
@@ -790,12 +776,11 @@ function renderEntry(e, editing) {
   const err = mk("div", "err");
   const btns = mk("div", "btns");
   if (!editing) {
-    const exi = mk("button", "ghost", "이미지");
+    const exi = mk("button", "ghost ex");
+    exi.title = "이미지로 저장"; exi.setAttribute("aria-label", "이미지로 저장");
+    exi.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3"/><path d="M7.5 7.5 12 3l4.5 4.5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg>';
     exi.onclick = () => exportImage(e, exi);
-    const exp = mk("button", "ghost", "PDF");
-    exp.onclick = () => exportEntry(pg, e, exp);
     btns.appendChild(exi);
-    btns.appendChild(exp);
   }
   if (mine) {
     if (editing) {
@@ -838,30 +823,11 @@ function renderEntry(e, editing) {
   return pg;
 }
 
-// 한 장만 깨끗하게 내보내기: 브라우저 인쇄 창을 열고, 거기서 "PDF로 저장"(또는 프린트)을 고르면 됨.
-// 화면 숨김/여백/배경 처리는 CSS @media print 쪽에서 하므로 화면에는 영향 없음.
-async function exportEntry(pg, e, btn) {
-  const imgs = Array.from(pg.querySelectorAll(".draw img, .ac img"));
-  btn.disabled = true;
-  try {
-    // 그림이 아직 안 떴으면 최대 8초 기다림(빈 칸으로 출력되는 것 방지)
-    await Promise.race([
-      Promise.all(imgs.map((i) => (i.complete ? null : new Promise((r) => { i.onload = i.onerror = r; })))),
-      sleep(8000),
-    ]);
-    document.querySelectorAll(".page.pp").forEach((x) => x.classList.remove("pp"));
-    pg.classList.add("pp");
-    document.title = e.date + " " + e.title; // PDF 파일 이름으로 쓰임
-    window.addEventListener("afterprint", () => { document.title = "그림일기"; pg.classList.remove("pp"); }, { once: true });
-    window.print();
-  } finally { btn.disabled = false; }
-}
-
 // 한 장을 PNG 그림 파일로 저장. 화면을 찍는 게 아니라 캔버스에 직접 그려서 라이브러리 없이 동작함.
 // 폰: 공유 시트(사진 앱/카톡 등으로 저장), 컴퓨터: 파일 다운로드.
 async function exportImage(e, btn) {
-  const label = btn.textContent;
-  btn.disabled = true; btn.textContent = "만드는 중";
+  const label = btn.innerHTML;
+  btn.disabled = true;
   try {
     const blob = await renderEntryPng(e);
     const name = (e.date + " " + e.title).replace(/[\\/:*?"<>|]/g, "").trim() + ".png";
@@ -877,7 +843,7 @@ async function exportImage(e, btn) {
   } catch (x) {
     btn.textContent = "실패";
     await sleep(1800);
-  } finally { btn.disabled = false; btn.textContent = label; }
+  } finally { btn.disabled = false; btn.innerHTML = label; }
 }
 
 async function renderEntryPng(e) {
