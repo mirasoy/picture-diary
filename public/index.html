@@ -4,6 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#f4efe5">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="그림일기">
 <title>그림일기</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Gamja+Flower&family=Noto+Sans+KR:wght@400;500&display=swap" rel="stylesheet">
@@ -846,6 +851,7 @@ $("fd").onchange = () => { syncFd(); loadFeed(true); };
 $("fa").onchange = () => loadFeed(true);
 $("fclr").onclick = () => { $("fd").value = ""; syncFd(); $("fa").value = ""; loadFeed(true); };
 
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
 boot();
 </script>
 </body>
