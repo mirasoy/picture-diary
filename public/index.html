@@ -65,6 +65,14 @@ input[type=date]{font-family:"Noto Sans KR",sans-serif;font-size:14px;padding:6p
 .bubble{background:var(--card);border:1px solid var(--line);border-radius:18px 18px 18px 5px;padding:9px 14px;margin:9px 0;max-width:86%;white-space:pre-wrap;line-height:1.45;box-shadow:0 1px 0 rgba(70,52,20,.04)}
 .bubble.me{margin-left:auto;background:var(--me);border-color:#d5dde9;border-radius:18px 18px 5px 18px}
 .row{display:flex;gap:8px;margin-top:12px;align-items:flex-end}
+#inbox{margin-top:12px}
+#inbox textarea{display:block;width:100%;box-sizing:border-box}
+#cnt{font-family:"Noto Sans KR",sans-serif;font-size:12px;color:var(--soft);text-align:right;margin:6px 4px 0}
+#btns2{display:flex;gap:10px;margin-top:10px}
+#btns2 button{flex:1 1 0;min-width:0;padding:14px 10px;font-size:16px;border-radius:14px;white-space:nowrap}
+#btns2 .sendb{background:var(--card);border:1.5px solid var(--ink);color:var(--ink)}
+#btns2 .mkb{background:var(--accent);border:1.5px solid var(--accent);color:#fffdf8;font-weight:700;flex:1.5 1 0}
+#btns2 .mkb:active{background:#9a4733}
 .err{color:var(--accent);font-family:"Noto Sans KR",sans-serif;font-size:13px;min-height:20px;margin-top:6px}
 
 #login,#onboard{background:var(--card);border-radius:6px;padding:26px 22px 22px;margin-top:9vh;box-shadow:var(--shadow);position:relative}
@@ -156,11 +164,14 @@ select{font-family:"Noto Sans KR",sans-serif;font-size:14px;color:var(--ink);bac
     <p class="lb">날짜 <input id="dt" type="date" style="width:auto;font-size:16px;padding:4px"></p>
     <div id="log"></div>
     <div id="prog" class="hidden"><div class="bar"><i></i></div><div class="pt">일기 만드는 중이야. 1분쯤 걸려. 화면 켜 둔 채로 기다려줘.</div></div>
-    <div id="inbox" class="row">
-      <textarea id="tx" rows="2" maxlength="1000" placeholder="여기에 써줘"></textarea>
-      <button id="send" class="p">보내기</button>
+    <div id="inbox">
+      <textarea id="tx" rows="3" maxlength="1000" placeholder="여기에 써줘"></textarea>
+      <div id="cnt" class="hidden"></div>
+      <div id="btns2">
+        <button id="send" class="sendb">보내기</button>
+        <button id="mkb" class="mkb hidden">이제 일기로 만들어줘</button>
+      </div>
     </div>
-    <div class="row hidden" id="mkrow"><button id="mkb" class="p">일기 만들어줘</button></div>
     <div class="err" id="ce"></div>
     <div class="row hidden" id="rf"><button id="rfb" class="p">일기 다시 만들기</button></div>
     <div class="row hidden" id="again"><button id="againb">다른 날 일기 쓰기</button></div>
@@ -318,13 +329,18 @@ function resetChat() {
   checkDate();
 }
 // 사용자가 한 번이라도 말했으면, 5번을 다 채우지 않아도 언제든 일기 만들기로 넘어갈 수 있음
-function updateMk() { $("mkrow").classList.toggle("hidden", !msgs.some((m) => m.role === "user") || $("inbox").classList.contains("hidden")); }
+function updateMk() {
+  const n = msgs.filter((m) => m.role === "user").length;
+  $("mkb").classList.toggle("hidden", n === 0);
+  $("cnt").classList.toggle("hidden", n === 0);
+  $("cnt").textContent = "대화 " + n + " / 5";
+}
 $("mkb").onclick = () => {
   if (busy) return;
   const text = $("tx").value.trim();
   if (text) { $("tx").value = ""; bubble(text, true); msgs.push({ role: "user", content: text }); } // 써 둔 말이 있으면 마지막 답으로 같이 씀
   $("ce").textContent = "";
-  $("inbox").classList.add("hidden"); $("mkrow").classList.add("hidden");
+  $("inbox").classList.add("hidden");
   bubble("좋아, 일기 쓰고 그림 그릴게. 1분쯤 걸려.", false);
   runFinish();
 };
