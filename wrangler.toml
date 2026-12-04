@@ -27,3 +27,17 @@ run_worker_first = ["/api/*"]
 [[env.group2.d1_databases]]
 binding = "DB"
 database_name = "picture-diary-db2"
+
+# 세 번째 그룹용 환경(엄마와 쓰는 일기장). 만드는 법은 group2와 같고 배포 명령만 다름:
+# `npx wrangler deploy --env group3`
+[env.group3]
+name = "picture-diary3"
+
+[env.group3.assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = ["/api/*"]
+
+[[env.group3.d1_databases]]
+binding = "DB"
+database_name = "picture-diary-db3"
