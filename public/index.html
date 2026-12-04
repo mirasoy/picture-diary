@@ -116,8 +116,10 @@ select{font-family:"Noto Sans KR",sans-serif;font-size:14px;color:var(--ink);bac
 .fhead .cell.date input{width:100%;font-size:15px;padding:6px 8px;box-sizing:border-box}
 .fhead .cell.title input{display:inline-block;width:calc(100% - 46px);font-size:22px;padding:2px 8px;border-radius:6px;vertical-align:baseline}
 .text.ta{display:block;width:100%;resize:vertical;border-radius:2px;padding:0 10px;min-height:200px;background-attachment:local;font-family:inherit}
-.pfoot .btns{display:flex;gap:6px}
-.pfoot{display:flex;justify-content:space-between;align-items:center;margin-top:8px;min-height:34px}
+.pfoot .btns{display:flex;gap:2px;margin-left:auto}
+.pfoot .btns button{padding:6px 8px}
+.pfoot{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:4px 6px;margin-top:8px;min-height:34px}
+.pfoot .au{white-space:nowrap;flex:0 0 auto}
 .pfoot .hw{font-size:20px}
 #pm{position:fixed;inset:0;background:rgba(40,36,28,.45);display:flex;align-items:center;justify-content:center;z-index:50;padding:20px}
 .pmc{background:#fffdf8;border-radius:18px;padding:22px 20px 18px;width:100%;max-width:340px;text-align:center;box-shadow:0 8px 30px rgba(0,0,0,.25);position:relative}
@@ -788,8 +790,11 @@ function renderEntry(e, editing) {
   const err = mk("div", "err");
   const btns = mk("div", "btns");
   if (!editing) {
-    const exp = mk("button", "ghost", "내보내기");
+    const exi = mk("button", "ghost", "이미지");
+    exi.onclick = () => exportImage(e, exi);
+    const exp = mk("button", "ghost", "PDF");
     exp.onclick = () => exportEntry(pg, e, exp);
+    btns.appendChild(exi);
     btns.appendChild(exp);
   }
   if (mine) {
@@ -850,6 +855,141 @@ async function exportEntry(pg, e, btn) {
     window.addEventListener("afterprint", () => { document.title = "그림일기"; pg.classList.remove("pp"); }, { once: true });
     window.print();
   } finally { btn.disabled = false; }
+}
+
+// 한 장을 PNG 그림 파일로 저장. 화면을 찍는 게 아니라 캔버스에 직접 그려서 라이브러리 없이 동작함.
+// 폰: 공유 시트(사진 앱/카톡 등으로 저장), 컴퓨터: 파일 다운로드.
+async function exportImage(e, btn) {
+  const label = btn.textContent;
+  btn.disabled = true; btn.textContent = "만드는 중";
+  try {
+    const blob = await renderEntryPng(e);
+    const name = (e.date + " " + e.title).replace(/[\\/:*?"<>|]/g, "").trim() + ".png";
+    const file = new File([blob], name, { type: "image/png" });
+    if (matchMedia("(pointer:coarse)").matches && navigator.canShare && navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file] }); return; }
+      catch (x) { if (x && x.name === "AbortError") return; /* 공유 실패하면 다운로드로 */ }
+    }
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+  } catch (x) {
+    btn.textContent = "실패";
+    await sleep(1800);
+  } finally { btn.disabled = false; btn.textContent = label; }
+}
+
+async function renderEntryPng(e) {
+  const K = 2.25, W = 480, PAD = 14, IN = W - PAD * 2, FORM = "#6f9a89", INK = "#2d3a4f";
+  const HW = '"Gamja Flower","Apple SD Gothic Neo",sans-serif', PL = '"Noto Sans KR",sans-serif';
+  try {
+    await Promise.all([
+      document.fonts.load('23px "Gamja Flower"', e.title + e.body + "0123456789"),
+      document.fonts.load('11px "Noto Sans KR"', "년월일요일날씨제목글쓴이"),
+    ]);
+  } catch (_) {}
+  const load = (src) => new Promise((res) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = src; });
+  const [pic, av] = await Promise.all([
+    e.img_key ? load("/api/img/" + e.img_key) : null,
+    e.avatar ? load("/api/img/" + encodeURIComponent(e.avatar)) : null,
+  ]);
+  const [y, m, d] = e.date.split("-").map(Number);
+  const dow = DOW[new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
+  const mc = document.createElement("canvas").getContext("2d");
+  const wid = (font, t) => { mc.font = font; return mc.measureText(t).width; };
+  // 단어 단위로 줄바꿈(한글은 띄어쓰기 기준), 칸보다 긴 단어는 글자 단위로 자름
+  const wrap = (font, text, max, firstMax) => {
+    mc.font = font;
+    const out = [];
+    for (const para of String(text).split("\n")) {
+      let cur = "";
+      const lim = () => (out.length === 0 ? (firstMax || max) : max);
+      for (const word of para.split(" ")) {
+        const t = cur ? cur + " " + word : word;
+        if (mc.measureText(t).width <= lim()) { cur = t; continue; }
+        if (cur) { out.push(cur); cur = ""; }
+        let w = word;
+        while (mc.measureText(w).width > lim()) {
+          let k = w.length;
+          while (k > 1 && mc.measureText(w.slice(0, k)).width > lim()) k--;
+          out.push(w.slice(0, k)); w = w.slice(k);
+        }
+        cur = w;
+      }
+      out.push(cur);
+    }
+    return out;
+  };
+  const wl = wid("11px " + PL, "날씨"), tl = wid("11px " + PL, "제목");
+  const weather = e.weather || "";
+  const weatherW = 9 + wl + 4 + wid("22px " + HW, weather) + 9;
+  const titleLines = wrap("22px " + HW, e.title, IN - 18, IN - 18 - tl - 8);
+  const h1 = 46, h2 = Math.max(46, titleLines.length * 28 + 18);
+  const bodyLines = wrap("23px " + HW, e.body, IN - 23);
+  const rows = Math.max(bodyLines.length, 4);
+  const textH = rows * 40;
+  const H = PAD + h1 + h2 + 10 + IN + 10 + textH + 8 + 34 + 10;
+
+  const cv = document.createElement("canvas");
+  cv.width = Math.round(W * K); cv.height = Math.round(H * K);
+  const c = cv.getContext("2d");
+  c.scale(K, K);
+  c.fillStyle = "#fffefa"; c.fillRect(0, 0, W, H);
+  c.textBaseline = "alphabetic";
+  c.lineJoin = "round";
+
+  // 머리: 날짜 | 날씨 / 제목
+  c.strokeStyle = FORM; c.lineWidth = 1.5;
+  c.strokeRect(PAD, PAD, IN, h1 + h2);
+  c.beginPath();
+  c.moveTo(PAD, PAD + h1); c.lineTo(PAD + IN, PAD + h1);
+  c.moveTo(PAD + IN - weatherW, PAD); c.lineTo(PAD + IN - weatherW, PAD + h1);
+  c.stroke();
+  let x = PAD + 9;
+  const put = (font, color, t, gap) => { c.font = font; c.fillStyle = color; c.fillText(t, x, PAD + 30); x += c.measureText(t).width + (gap || 0); };
+  put("21px " + HW, INK, String(y), 2); put("11px " + PL, FORM, "년", 4);
+  put("21px " + HW, INK, String(m), 2); put("11px " + PL, FORM, "월", 4);
+  put("21px " + HW, INK, String(d), 2); put("11px " + PL, FORM, "일", 4);
+  put("21px " + HW, INK, dow, 2); put("11px " + PL, FORM, "요일", 0);
+  x = PAD + IN - weatherW + 9;
+  put("11px " + PL, FORM, "날씨", 4); put("22px " + HW, INK, weather, 0);
+  c.font = "11px " + PL; c.fillStyle = FORM; c.fillText("제목", PAD + 9, PAD + h1 + 30);
+  c.font = "22px " + HW; c.fillStyle = INK;
+  titleLines.forEach((ln, i) => c.fillText(ln, PAD + 9 + (i === 0 ? tl + 8 : 0), PAD + h1 + 30 + i * 28));
+
+  // 그림
+  const dy = PAD + h1 + h2 + 10;
+  c.fillStyle = "#fff"; c.fillRect(PAD, dy, IN, IN);
+  if (pic) {
+    const box = IN - 3, sc = Math.min(box / pic.width, box / pic.height);
+    const iw = pic.width * sc, ih = pic.height * sc;
+    c.drawImage(pic, PAD + (IN - iw) / 2, dy + (IN - ih) / 2, iw, ih);
+  }
+  c.strokeStyle = FORM; c.lineWidth = 1.5; c.strokeRect(PAD, dy, IN, IN);
+
+  // 글(줄 공책)
+  const ty = dy + IN + 10;
+  c.strokeStyle = "rgba(111,154,137,.55)"; c.lineWidth = 1;
+  for (let i = 0; i < rows - 1; i++) { c.beginPath(); c.moveTo(PAD + 1, ty + (i + 1) * 40 - .5); c.lineTo(PAD + IN - 1, ty + (i + 1) * 40 - .5); c.stroke(); }
+  c.strokeStyle = FORM; c.lineWidth = 1.5; c.strokeRect(PAD, ty, IN, textH);
+  c.font = "23px " + HW; c.fillStyle = INK;
+  bodyLines.forEach((ln, i) => c.fillText(ln, PAD + 11.5, ty + i * 40 + 29));
+
+  // 글쓴이
+  const fy = ty + textH + 8, cx = PAD + 14, cy = fy + 17;
+  c.save(); c.beginPath(); c.arc(cx, cy, 13.5, 0, Math.PI * 2); c.clip();
+  c.fillStyle = "#fff"; c.fillRect(cx - 14, cy - 14, 28, 28);
+  if (av) { const s = Math.max(28 / av.width, 28 / av.height); c.drawImage(av, cx - av.width * s / 2, cy - av.height * s / 2, av.width * s, av.height * s); }
+  c.restore();
+  c.strokeStyle = FORM; c.lineWidth = 1; c.beginPath(); c.arc(cx, cy, 14, 0, Math.PI * 2); c.stroke();
+  x = PAD + 34;
+  c.font = "11px " + PL; c.fillStyle = FORM; c.fillText("글쓴이", x, cy + 4); x += wid("11px " + PL, "글쓴이 ");
+  c.font = "20px " + HW; c.fillStyle = INK; c.fillText(e.author, x, cy + 6);
+
+  const blob = await new Promise((res) => cv.toBlob(res, "image/png"));
+  if (!blob) throw new Error("이미지를 만들지 못했어");
+  return blob;
 }
 
 // 그림만 다시 그린 뒤, 그 일기 한 장만 다시 불러와 제자리에서 교체
