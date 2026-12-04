@@ -419,6 +419,12 @@ async function runFinish() {
     msgs = [];
     $("dt").disabled = false;
     $("again").classList.remove("hidden");
+    if (!imageFailed) { // 그림까지 성공하면 방금 쓴 일기가 보이는 일기장 탭으로 자동 이동 (그동안 다른 탭으로 갔으면 건드리지 않음)
+      setTimeout(() => {
+        if ($("v1").classList.contains("hidden")) return;
+        $("fd").value = date; syncFd(); $("fa").value = myName; tab(2);
+      }, 1200);
+    }
   };
   try {
     const f = await api("/api/finish", { method: "POST", body: JSON.stringify({ date, messages: msgs }) });
