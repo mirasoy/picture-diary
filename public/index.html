@@ -65,14 +65,17 @@ input[type=date]{font-family:"Noto Sans KR",sans-serif;font-size:14px;padding:6p
 .bubble{background:var(--card);border:1px solid var(--line);border-radius:18px 18px 18px 5px;padding:9px 14px;margin:9px 0;max-width:86%;white-space:pre-wrap;line-height:1.45;box-shadow:0 1px 0 rgba(70,52,20,.04)}
 .bubble.me{margin-left:auto;background:var(--me);border-color:#d5dde9;border-radius:18px 18px 5px 18px}
 .row{display:flex;gap:8px;margin-top:12px;align-items:flex-end}
-#inbox{margin-top:12px}
-#inbox textarea{display:block;width:100%;box-sizing:border-box}
-#cnt{font-family:"Noto Sans KR",sans-serif;font-size:12px;color:var(--soft);text-align:right;margin:6px 4px 0}
-#btns2{display:flex;gap:10px;margin-top:10px}
-#btns2 button{flex:1 1 0;min-width:0;padding:14px 10px;font-size:16px;border-radius:14px;white-space:nowrap}
-#btns2 .sendb{background:var(--card);border:1.5px solid var(--ink);color:var(--ink)}
-#btns2 .mkb{background:var(--accent);border:1.5px solid var(--accent);color:#fffdf8;font-weight:700;flex:1.5 1 0}
-#btns2 .mkb:active{background:#9a4733}
+#inbox{position:sticky;bottom:0;z-index:5;margin:12px -16px 0;padding:10px 16px calc(10px + env(safe-area-inset-bottom));background:linear-gradient(to bottom,rgba(244,239,229,0),var(--paper) 18px)}
+#topline{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 2px 8px}
+#cnt{font-family:"Noto Sans KR",sans-serif;font-size:12px;color:var(--soft)}
+#mkb{font-size:13px;padding:7px 14px;border:1.5px solid var(--accent);color:var(--accent);background:var(--card);border-radius:999px}
+#mkb:active{background:#f3dcd4}
+#bar{display:flex;align-items:flex-end;gap:8px}
+#bar textarea{flex:1 1 auto;min-width:0;width:auto;resize:none;overflow-y:auto;max-height:132px;line-height:1.35;padding:9px 16px;border-radius:22px;font-size:19px;box-shadow:var(--shadow)}
+#send{flex:0 0 auto;width:44px;height:44px;padding:0;border-radius:50%;background:var(--accent);border:0;display:flex;align-items:center;justify-content:center}
+#send svg{width:22px;height:22px;stroke:#fffdf8;fill:none;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+#send:active{background:#9a4733}
+#send.empty{background:var(--line2)}
 .err{color:var(--accent);font-family:"Noto Sans KR",sans-serif;font-size:13px;min-height:20px;margin-top:6px}
 
 #login,#onboard{background:var(--card);border-radius:6px;padding:26px 22px 22px;margin-top:9vh;box-shadow:var(--shadow);position:relative}
@@ -165,11 +168,10 @@ select{font-family:"Noto Sans KR",sans-serif;font-size:14px;color:var(--ink);bac
     <div id="log"></div>
     <div id="prog" class="hidden"><div class="bar"><i></i></div><div class="pt">일기 만드는 중이야. 1분쯤 걸려. 화면 켜 둔 채로 기다려줘.</div></div>
     <div id="inbox">
-      <textarea id="tx" rows="3" maxlength="1000" placeholder="여기에 써줘"></textarea>
-      <div id="cnt" class="hidden"></div>
-      <div id="btns2">
-        <button id="send" class="sendb">보내기</button>
-        <button id="mkb" class="mkb hidden">이제 일기로 만들어줘</button>
+      <div id="topline" class="hidden"><button id="mkb">이제 일기로 만들어줘</button><span id="cnt"></span></div>
+      <div id="bar">
+        <textarea id="tx" rows="1" maxlength="1000" placeholder="여기에 써줘"></textarea>
+        <button id="send" class="empty" aria-label="보내기"><svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
       </div>
     </div>
     <div class="err" id="ce"></div>
@@ -316,6 +318,14 @@ async function checkDate() {
 }
 $("exb").onclick = () => { $("fd").value = $("dt").value || todayStr; syncFd(); $("fa").value = myName; tab(2); };
 
+function fitTx() {
+  const t = $("tx");
+  t.style.height = "auto";
+  t.style.height = Math.min(t.scrollHeight + 2, 132) + "px";
+  $("send").classList.toggle("empty", !t.value.trim());
+}
+$("tx").addEventListener("input", fitTx);
+
 function resetChat() {
   msgs = [];
   $("dt").disabled = false;
@@ -331,14 +341,13 @@ function resetChat() {
 // 사용자가 한 번이라도 말했으면, 5번을 다 채우지 않아도 언제든 일기 만들기로 넘어갈 수 있음
 function updateMk() {
   const n = msgs.filter((m) => m.role === "user").length;
-  $("mkb").classList.toggle("hidden", n === 0);
-  $("cnt").classList.toggle("hidden", n === 0);
+  $("topline").classList.toggle("hidden", n === 0);
   $("cnt").textContent = "대화 " + n + " / 5";
 }
 $("mkb").onclick = () => {
   if (busy) return;
   const text = $("tx").value.trim();
-  if (text) { $("tx").value = ""; bubble(text, true); msgs.push({ role: "user", content: text }); } // 써 둔 말이 있으면 마지막 답으로 같이 씀
+  if (text) { $("tx").value = ""; fitTx(); bubble(text, true); msgs.push({ role: "user", content: text }); } // 써 둔 말이 있으면 마지막 답으로 같이 씀
   $("ce").textContent = "";
   $("inbox").classList.add("hidden");
   bubble("좋아, 일기 쓰고 그림 그릴게. 1분쯤 걸려.", false);
@@ -427,7 +436,7 @@ $("send").onclick = async () => {
   const text = $("tx").value.trim();
   if (!text || busy) return;
   busy = true; $("send").disabled = true; $("ce").textContent = "";
-  $("tx").value = "";
+  $("tx").value = ""; fitTx();
   bubble(text, true);
   $("dt").disabled = true; // 대화 중에는 날짜 고정
   msgs.push({ role: "user", content: text });
