@@ -370,7 +370,19 @@ $("mkb").onclick = () => {
   bubble("좋아, 일기 쓰고 그림 그릴게. 1분쯤 걸려.", false);
   runFinish();
 };
-$("dt").onchange = () => { if (!msgs.length && $("dt").value) resetChat(); };
+// 일부 폰 브라우저(카톡 인앱 등)의 날짜 창에는 "삭제"가 있어 날짜가 비어 버림 -> 직전 날짜로 되돌림.
+// 직접 입력으로 범위(최근 30일~오늘)를 벗어난 값도 같이 되돌림.
+let lastDt = "";
+function keepDate(inp, last) {
+  const v = inp.value;
+  if (!v || (inp.min && v < inp.min) || (inp.max && v > inp.max)) { inp.value = last; return false; }
+  return true;
+}
+$("dt").onchange = () => {
+  if (!keepDate($("dt"), lastDt)) return;
+  lastDt = $("dt").value;
+  if (!msgs.length) resetChat();
+};
 
 async function boot() {
   try {
@@ -387,6 +399,7 @@ async function boot() {
     dt.value = me.today;
     dt.max = me.today;
     dt.min = new Date(Date.parse(me.today) - 30 * 86400000).toISOString().slice(0, 10);
+    lastDt = dt.value;
     if (!me.character) { show("onboard"); return; }
     myChar = me.character || "";
     $("pname").textContent = myName;
@@ -743,6 +756,8 @@ function renderEntry(e, editing) {
     di = document.createElement("input");
     di.type = "date"; di.value = e.date; di.max = todayStr;
     di.min = new Date(Date.parse(todayStr) - 30 * 86400000).toISOString().slice(0, 10);
+    let lastDi = e.date;
+    di.onchange = () => { if (keepDate(di, lastDi)) lastDi = di.value; };
     c.appendChild(di);
     head.appendChild(c);
   } else {
