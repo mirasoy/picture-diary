@@ -88,6 +88,15 @@ input[type=date]{font-family:"Noto Sans KR",sans-serif;font-size:14px;padding:6p
 #login::before,#onboard::before{content:"";position:absolute;top:-11px;left:50%;width:84px;height:22px;margin-left:-42px;transform:rotate(-2deg);
  background:rgba(217,196,140,.55);box-shadow:0 1px 1px rgba(70,52,20,.08)}
 
+.stamps{display:flex;flex-wrap:wrap;gap:4px 12px;justify-content:flex-end;margin:6px 2px 0;min-height:0}
+.stamps:empty{display:none}
+.stp{display:flex;flex-direction:column;align-items:center;gap:0}
+.stp svg{width:64px;height:64px;transform:rotate(var(--r,0deg));opacity:.92;overflow:visible}
+.stp .sn{font-family:"Noto Sans KR",sans-serif;font-size:10px;color:var(--soft);margin-top:-2px}
+.stp.new svg{animation:thump .38s ease-out}
+@keyframes thump{0%{transform:scale(2.4) rotate(var(--r,0deg));opacity:0}55%{transform:scale(.9) rotate(var(--r,0deg));opacity:1}100%{transform:scale(1) rotate(var(--r,0deg))}}
+button.ghost.stampb{border-color:#c0432d;color:#c0432d}
+.stampb.on{background:#fbe9e4}
 .page{--form:#6f9a89;position:relative;background:#fffefa;border-radius:3px;padding:14px 14px 10px;margin:0 auto 30px;max-width:480px;box-shadow:var(--shadow)}
 .pl{font-family:"Noto Sans KR",sans-serif;font-size:11px;color:var(--form);white-space:nowrap}
 .hw{font-size:22px;line-height:1.25;color:var(--ink)}
@@ -697,6 +706,76 @@ async function loadAuthors() {
   try { const { authors } = await api("/api/authors"); fillAuthors(authors || []); feed.authorsLoaded = true; } catch (_) {}
 }
 
+// ---- 도장 (모양 3종: 빨강 원형 / 파랑 톱니 / 초록 둥근 사각) ----
+const SVGNS = "http://www.w3.org/2000/svg";
+function sv(tag, attrs, text) {
+  const n = document.createElementNS(SVGNS, tag);
+  for (const k in attrs) n.setAttribute(k, attrs[k]);
+  if (text !== undefined) n.textContent = text;
+  return n;
+}
+function starPts(cx, cy, ro, ri) {
+  const p = [];
+  for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? ri : ro; p.push((cx + r * Math.cos(a)).toFixed(1) + "," + (cy + r * Math.sin(a)).toFixed(1)); }
+  return p.join(" ");
+}
+function stampSvg(style) {
+  const svg = sv("svg", { viewBox: "0 0 100 100", "aria-hidden": "true" });
+  const g = sv("g", { filter: "url(#rough)" });
+  const font = { "font-family": "'Gamja Flower',sans-serif", "text-anchor": "middle" };
+  if (style === 1) { // 파랑 톱니 배지
+    const c = "#2f6fb5", pts = [];
+    for (let i = 0; i < 32; i++) { const a = i * Math.PI / 16, r = i % 2 ? 43 : 48; pts.push((50 + r * Math.cos(a)).toFixed(1) + "," + (50 + r * Math.sin(a)).toFixed(1)); }
+    g.appendChild(sv("polygon", { points: pts.join(" "), fill: "none", stroke: c, "stroke-width": 3, "stroke-linejoin": "round" }));
+    g.appendChild(sv("circle", { cx: 50, cy: 50, r: 36, fill: "none", stroke: c, "stroke-width": 1.6 }));
+    g.appendChild(sv("polygon", { points: starPts(50, 29, 7, 3), fill: c }));
+    g.appendChild(sv("text", { x: 50, y: 56, "font-size": 14.5, fill: c, ...font }, "참 잘했어요"));
+    g.appendChild(sv("path", { d: "M32 66 Q50 74 68 66", fill: "none", stroke: c, "stroke-width": 2, "stroke-linecap": "round" }));
+  } else if (style === 2) { // 초록 둥근 사각
+    const c = "#3f8f5c";
+    g.appendChild(sv("rect", { x: 8, y: 14, width: 84, height: 72, rx: 16, fill: "none", stroke: c, "stroke-width": 3.4 }));
+    g.appendChild(sv("rect", { x: 14, y: 20, width: 72, height: 60, rx: 11, fill: "none", stroke: c, "stroke-width": 1.4 }));
+    g.appendChild(sv("path", { d: "M33 38 L44 49 L67 26", fill: "none", stroke: c, "stroke-width": 5, "stroke-linecap": "round", "stroke-linejoin": "round" }));
+    g.appendChild(sv("text", { x: 50, y: 69, "font-size": 15.5, fill: c, ...font }, "참 잘했어요"));
+  } else { // 빨강 원형
+    const c = "#d2452f";
+    g.appendChild(sv("circle", { cx: 50, cy: 50, r: 46, fill: "none", stroke: c, "stroke-width": 3.4 }));
+    g.appendChild(sv("circle", { cx: 50, cy: 50, r: 39, fill: "none", stroke: c, "stroke-width": 1.4 }));
+    g.appendChild(sv("polygon", { points: starPts(50, 27, 8, 3.4), fill: c }));
+    g.appendChild(sv("text", { x: 50, y: 57, "font-size": 15, fill: c, ...font }, "참 잘했어요"));
+    g.appendChild(sv("polygon", { points: starPts(30, 72, 4.5, 2), fill: c }));
+    g.appendChild(sv("polygon", { points: starPts(50, 76, 4.5, 2), fill: c }));
+    g.appendChild(sv("polygon", { points: starPts(70, 72, 4.5, 2), fill: c }));
+  }
+  svg.appendChild(g);
+  return svg;
+}
+// 이름에서 정해지는 고정 각도(-12~12도): 새로 그려도 모양이 흔들리지 않게
+function stampAngle(name, style) {
+  let h = style * 7;
+  for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) % 997;
+  return (h % 25) - 12;
+}
+(function () { // 도장 질감용 필터 (한 번만 등록)
+  const d = sv("svg", { width: 0, height: 0, style: "position:absolute" });
+  const f = sv("filter", { id: "rough", x: "-10%", y: "-10%", width: "120%", height: "120%" });
+  f.appendChild(sv("feTurbulence", { type: "fractalNoise", baseFrequency: "0.9", numOctaves: 2, seed: 3, result: "n" }));
+  f.appendChild(sv("feDisplacementMap", { in: "SourceGraphic", in2: "n", scale: 2.2 }));
+  d.appendChild(f);
+  document.body.appendChild(d);
+})();
+function stampRow(e, freshName) {
+  const row = mk("div", "stamps");
+  for (const st of e.stamps || []) {
+    const it = mk("div", "stp" + (st.name === freshName ? " new" : ""));
+    it.style.setProperty("--r", stampAngle(st.name, st.style) + "deg");
+    it.appendChild(stampSvg(st.style));
+    it.appendChild(mk("span", "sn", st.name));
+    row.appendChild(it);
+  }
+  return row;
+}
+
 function renderEntry(e, editing) {
   const [y, m, d] = e.date.split("-").map(Number);
   const w = DOW[new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
@@ -761,6 +840,7 @@ function renderEntry(e, editing) {
   } else {
     pg.appendChild(mk("div", "text", e.body));
   }
+  pg.appendChild(stampRow(e));
 
   const foot = mk("div", "pfoot");
   const au = mk("span");
@@ -816,6 +896,22 @@ function renderEntry(e, editing) {
       btns.appendChild(edit);
       btns.appendChild(del);
     }
+  } else if (!editing) {
+    const sb = mk("button", "ghost stampb");
+    const paint = () => { const on = (e.stamps || []).some((x) => x.name === myName); sb.textContent = on ? "도장 취소" : "도장 찍기"; sb.classList.toggle("on", on); return on; };
+    paint();
+    sb.onclick = async () => {
+      const want = !paint();
+      sb.disabled = true;
+      try {
+        const r = await api("/api/stamp", { method: "POST", body: JSON.stringify({ id: e.id, on: want }) });
+        e.stamps = r.stamps;
+        pg.querySelector(".stamps").replaceWith(stampRow(e, want ? myName : ""));
+        paint();
+        sb.disabled = false;
+      } catch (x) { sb.textContent = "실패: " + x.message; setTimeout(() => { sb.disabled = false; paint(); }, 1800); }
+    };
+    btns.appendChild(sb);
   }
   if (btns.children.length) foot.appendChild(btns);
   pg.appendChild(foot);

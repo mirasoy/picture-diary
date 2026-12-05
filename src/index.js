@@ -47,6 +47,7 @@ const SCHEMA = [
   "CREATE TABLE IF NOT EXISTS usage (user_id INTEGER NOT NULL, day TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (user_id, day))",
   "CREATE TABLE IF NOT EXISTS images (key TEXT PRIMARY KEY, data TEXT NOT NULL, created INTEGER NOT NULL)",
   "CREATE TABLE IF NOT EXISTS viewers (owner_id INTEGER NOT NULL, viewer_id INTEGER NOT NULL, PRIMARY KEY (owner_id, viewer_id))",
+  "CREATE TABLE IF NOT EXISTS stamps (entry_id INTEGER NOT NULL, giver_id INTEGER NOT NULL, style INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL, PRIMARY KEY (entry_id, giver_id))",
   "CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)",
   "CREATE TABLE IF NOT EXISTS errors (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, user_name TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL, message TEXT NOT NULL DEFAULT '', detail TEXT NOT NULL DEFAULT '')",
 ];
@@ -593,7 +594,7 @@ async function deleteEntry(req, env, user) {
   if (id === null) return json({ error: "bad request" }, 400);
   const row = await env.DB.prepare("SELECT id, img_key FROM entries WHERE id = ? AND user_id = ?").bind(id, user.id).first();
   if (!row) return json({ error: "내 일기가 아니거나 없어" }, 404);
-  const stmts = [env.DB.prepare("DELETE FROM entries WHERE id = ? AND user_id = ?").bind(id, user.id)];
+  const stmts = [env.DB.prepare("DELETE FROM entries WHERE id = ? AND user_id = ?").bind(id, user.id), env.DB.prepare("DELETE FROM stamps WHERE entry_id = ?").bind(id)];
   if (row.img_key) stmts.push(env.DB.prepare("DELETE FROM images WHERE key = ?").bind(row.img_key));
   await env.DB.batch(stmts);
   return json({ ok: true });
@@ -625,7 +626,39 @@ async function listEntries(env, url, user) {
   const more = rows.length > PAGE_SIZE;
   const entries = more ? rows.slice(0, PAGE_SIZE) : rows;
   const last = entries[entries.length - 1];
+  await attachStamps(env, entries);
   return json({ entries, next: more && last ? last.date + ":" + last.id : null });
+}
+
+// 도장: 일기를 볼 수 있는 사람이 남의 일기에 하나씩 찍음. 모양(style 0~2)은 찍을 때 랜덤으로 정해짐
+const STAMP_STYLES = 3;
+async function attachStamps(env, entries) {
+  for (const e of entries) e.stamps = [];
+  if (!entries.length) return;
+  const byId = new Map(entries.map((e) => [e.id, e]));
+  const { results } = await env.DB.prepare(
+    "SELECT s.entry_id, u.name, s.style FROM stamps s JOIN users u ON u.id = s.giver_id WHERE s.entry_id IN (" +
+      entries.map(() => "?").join(",") + ") ORDER BY s.created, s.giver_id"
+  ).bind(...entries.map((e) => e.id)).all();
+  for (const r of results || []) byId.get(r.entry_id).stamps.push({ name: r.name, style: r.style });
+}
+
+async function stampEntry(req, env, user) {
+  const b = await req.json().catch(() => null);
+  if (!b || !Number.isInteger(b.id) || typeof b.on !== "boolean") return json({ error: "bad request" }, 400);
+  const e = await env.DB.prepare("SELECT e.id, e.user_id FROM entries e WHERE e.id = ? AND " + VISIBLE_SQL).bind(b.id, user.id, user.id).first();
+  if (!e) return json({ error: "볼 수 없는 일기야" }, 404);
+  if (e.user_id === user.id) return json({ error: "내 일기엔 도장을 못 찍어" }, 400);
+  if (b.on) {
+    // 이미 찍었으면 모양 유지 (INSERT OR IGNORE)
+    await env.DB.prepare("INSERT OR IGNORE INTO stamps (entry_id, giver_id, style, created) VALUES (?, ?, ?, ?)")
+      .bind(e.id, user.id, Math.floor(Math.random() * STAMP_STYLES), Math.floor(Date.now() / 1000)).run();
+  } else {
+    await env.DB.prepare("DELETE FROM stamps WHERE entry_id = ? AND giver_id = ?").bind(e.id, user.id).run();
+  }
+  const out = [{ id: e.id }];
+  await attachStamps(env, out);
+  return json({ ok: true, stamps: out[0].stamps });
 }
 
 // 글쓴이 검색용 이름 목록
@@ -745,6 +778,7 @@ export default {
       if (p === "/api/finish" && req.method === "POST") return await finish(req, env, user, ctx);
       if (p === "/api/retry-image" && req.method === "POST") return await retryImage(req, env, user);
       if (p === "/api/delete-entry" && req.method === "POST") return await deleteEntry(req, env, user);
+      if (p === "/api/stamp" && req.method === "POST") return await stampEntry(req, env, user);
       if (p === "/api/entries" && req.method === "GET") return await listEntries(env, url, user);
       if (p === "/api/viewers" && req.method === "GET") return await getViewers(env, user);
       if (p === "/api/set-viewers" && req.method === "POST") return await setViewers(req, env, user);
