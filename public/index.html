@@ -113,7 +113,11 @@ button.ghost.stampb{border-color:#c0432d;color:#c0432d}
 select{font-family:"Noto Sans KR",sans-serif;font-size:14px;color:var(--ink);background:var(--card);border:1px solid var(--line2);border-radius:999px;padding:7px 12px;outline:none}
 #fbar{display:flex;gap:6px;flex-wrap:nowrap;align-items:center;margin:0 0 16px}
 #fbar .dwrap,#fbar select{flex:1 1 0;min-width:0;width:100%}
-#fbar .dwrap input{width:100%;box-sizing:border-box}
+/* iOS Safari의 date 칸은 width를 무시하고 제 글자 폭만큼 커져서 옆 칸을 덮음 -> 알약 모양은 바깥 래퍼가 맡고,
+   안쪽 input은 테두리 없이 래퍼 안에서만 보이게(넘치는 부분은 잘림) */
+#fbar .dwrap{overflow:hidden;background:var(--card);border:1px solid var(--line2);border-radius:999px}
+#fbar .dwrap:focus-within{border-color:var(--ink)}
+#fbar .dwrap input{display:block;width:100%;min-width:0;max-width:100%;box-sizing:border-box;margin:0;border:0;border-radius:0;background:transparent;box-shadow:none;padding:7px 10px;-webkit-appearance:none;appearance:none}
 #fbar #fclr{flex:0 0 auto;padding:8px 6px;white-space:nowrap}
 #fbar input[type=date]{font-size:14px}
 .dwrap{position:relative;display:block}
