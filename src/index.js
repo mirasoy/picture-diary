@@ -631,7 +631,7 @@ async function listEntries(env, url, user) {
 }
 
 // 도장: 일기를 볼 수 있는 사람이 남의 일기에 하나씩 찍음. 모양(style 0~2)은 찍을 때 랜덤으로 정해짐
-const STAMP_STYLES = 3;
+const STAMP_STYLES = 23; // public/stamps/s0~s22.png 개수와 맞출 것 (index.html의 STAMP_COUNT도 같이)
 async function attachStamps(env, entries) {
   for (const e of entries) e.stamps = [];
   if (!entries.length) return;

@@ -95,8 +95,9 @@ input[type=date]{font-family:"Noto Sans KR",sans-serif;font-size:14px;padding:6p
 .stp .sn{font-family:"Noto Sans KR",sans-serif;font-size:10px;color:var(--soft);margin-top:-2px}
 .stp.new img{animation:thump .38s ease-out}
 @keyframes thump{0%{transform:scale(2.4) rotate(var(--r,0deg));opacity:0}55%{transform:scale(.9) rotate(var(--r,0deg));opacity:1}100%{transform:scale(1) rotate(var(--r,0deg))}}
-button.ghost.stampb{border-color:#c0432d;color:#c0432d}
+button.ghost.stampb{border-color:#c0432d;color:#c0432d;display:flex;align-items:center;justify-content:center;padding:6px 9px}
 .stampb.on{background:#fbe9e4}
+.stampb.on svg .fl{fill:currentColor}
 .page{--form:#6f9a89;position:relative;background:#fffefa;border-radius:3px;padding:14px 14px 10px;margin:0 auto 30px;max-width:480px;box-shadow:var(--shadow)}
 .pl{font-family:"Noto Sans KR",sans-serif;font-size:11px;color:var(--form);white-space:nowrap}
 .hw{font-size:22px;line-height:1.25;color:var(--ink)}
@@ -723,7 +724,9 @@ async function loadAuthors() {
   try { const { authors } = await api("/api/authors"); fillAuthors(authors || []); feed.authorsLoaded = true; } catch (_) {}
 }
 
-// ---- 도장: /stamps/s0~s2.png (투명 배경 PNG 3종, 찍을 때 랜덤) ----
+// ---- 도장: /stamps/s0~s22.png (투명 배경 PNG 23종, 찍을 때 서버가 랜덤으로 번호를 정함) ----
+// 도장을 더 늘리면 public/stamps에 PNG를 넣고 아래 숫자와 서버(src/index.js)의 STAMP_STYLES를 같이 올릴 것.
+const STAMP_COUNT = 23;
 // 이름에서 정해지는 고정 각도(-12~12도): 새로 그려도 모양이 흔들리지 않게
 function stampAngle(name, style) {
   let h = style * 7;
@@ -735,7 +738,7 @@ function stampRow(e, freshName) {
   for (const st of e.stamps || []) {
     const it = mk("div", "stp" + (st.name === freshName ? " new" : ""));
     it.style.setProperty("--r", stampAngle(st.name, st.style) + "deg");
-    const si = document.createElement("img"); si.alt = "참 잘했어요 도장"; si.src = "/stamps/s" + (st.style % 3) + ".png"; si.draggable = false;
+    const si = document.createElement("img"); si.alt = "참 잘했어요 도장"; si.src = "/stamps/s" + (st.style % STAMP_COUNT) + ".png"; si.draggable = false;
     it.appendChild(si);
     it.appendChild(mk("span", "sn", st.name));
     row.appendChild(it);
@@ -867,7 +870,14 @@ function renderEntry(e, editing) {
     }
   } else if (!editing) {
     const sb = mk("button", "ghost stampb");
-    const paint = () => { const on = (e.stamps || []).some((x) => x.name === myName); sb.textContent = on ? "도장 취소" : "도장 찍기"; sb.classList.toggle("on", on); return on; };
+    const STAMP_ICON = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2.5" width="6" height="6" rx="2.5"/><path d="M10.5 8.5v3M13.5 8.5v3"/><rect class="fl" x="4" y="11.5" width="16" height="5" rx="1.5"/><path d="M4 21h16"/></svg>';
+    const paint = () => {
+      const on = (e.stamps || []).some((x) => x.name === myName);
+      sb.innerHTML = STAMP_ICON;
+      const t = on ? "도장 취소" : "도장 찍기";
+      sb.title = t; sb.setAttribute("aria-label", t); sb.setAttribute("aria-pressed", on ? "true" : "false");
+      sb.classList.toggle("on", on); return on;
+    };
     paint();
     sb.onclick = async () => {
       const want = !paint();
@@ -878,7 +888,7 @@ function renderEntry(e, editing) {
         pg.querySelector(".stamps").replaceWith(stampRow(e, want ? myName : ""));
         paint();
         sb.disabled = false;
-      } catch (x) { sb.textContent = "실패: " + x.message; setTimeout(() => { sb.disabled = false; paint(); }, 1800); }
+      } catch (x) { sb.textContent = "실패"; setTimeout(() => { sb.disabled = false; paint(); }, 1800); }
     };
     btns.appendChild(sb);
   }
