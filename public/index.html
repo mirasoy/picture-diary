@@ -98,6 +98,10 @@ input[type=date]{font-family:"Noto Sans KR",sans-serif;font-size:14px;padding:6p
 button.ghost.stampb{border-color:#c0432d;color:#c0432d;display:flex;align-items:center;justify-content:center;padding:6px 9px}
 .stampb.on{background:#fbe9e4}
 .stampb.on svg .fl{fill:currentColor}
+.pfoot{position:relative}
+.stpick{position:absolute;right:0;bottom:calc(100% + 4px);display:flex;gap:6px;padding:6px;background:var(--card);border:1px solid var(--line2);border-radius:999px;box-shadow:0 2px 8px rgba(0,0,0,.14);z-index:5}
+.stpick[hidden]{display:none}
+.stpick button{white-space:nowrap;font-size:13px;padding:5px 11px;border-color:#c0432d;color:#c0432d}
 .page{--form:#6f9a89;position:relative;background:#fffefa;border-radius:3px;padding:14px 14px 10px;margin:0 auto 30px;max-width:480px;box-shadow:var(--shadow)}
 .pl{font-family:"Noto Sans KR",sans-serif;font-size:11px;color:var(--form);white-space:nowrap}
 .hw{font-size:22px;line-height:1.25;color:var(--ink)}
@@ -724,9 +728,12 @@ async function loadAuthors() {
   try { const { authors } = await api("/api/authors"); fillAuthors(authors || []); feed.authorsLoaded = true; } catch (_) {}
 }
 
-// ---- 도장: /stamps/s0~s22.png (투명 배경 PNG 23종, 찍을 때 서버가 랜덤으로 번호를 정함) ----
-// 도장을 더 늘리면 public/stamps에 PNG를 넣고 아래 숫자와 서버(src/index.js)의 STAMP_STYLES를 같이 올릴 것.
-const STAMP_COUNT = 23;
+// ---- 도장: /stamps/s0~s32.png (투명 배경 PNG). s0~s22 = 참 잘했어요, s23~s32 = 토닥토닥 ----
+// 찍는 사람이 종류(praise/pat)를 고르고, 서버가 그 종류 안에서 모양을 랜덤으로 정함.
+// 도장을 더 늘리면 public/stamps에 PNG를 넣고 아래 숫자와 서버(src/index.js)의 STAMP_KINDS 범위를 같이 올릴 것.
+const STAMP_COUNT = 33, STAMP_PAT_FROM = 23;
+function closeStampPickers(except) { document.querySelectorAll(".stpick").forEach((p) => { if (p !== except) p.hidden = true; }); }
+document.addEventListener("click", () => closeStampPickers());
 // 이름에서 정해지는 고정 각도(-12~12도): 새로 그려도 모양이 흔들리지 않게
 function stampAngle(name, style) {
   let h = style * 7;
@@ -738,7 +745,7 @@ function stampRow(e, freshName) {
   for (const st of e.stamps || []) {
     const it = mk("div", "stp" + (st.name === freshName ? " new" : ""));
     it.style.setProperty("--r", stampAngle(st.name, st.style) + "deg");
-    const si = document.createElement("img"); si.alt = "참 잘했어요 도장"; si.src = "/stamps/s" + (st.style % STAMP_COUNT) + ".png"; si.draggable = false;
+    const si = document.createElement("img"); si.alt = st.style >= STAMP_PAT_FROM ? "토닥토닥 도장" : "참 잘했어요 도장"; si.src = "/stamps/s" + (st.style % STAMP_COUNT) + ".png"; si.draggable = false;
     it.appendChild(si);
     it.appendChild(mk("span", "sn", st.name));
     row.appendChild(it);
@@ -879,16 +886,31 @@ function renderEntry(e, editing) {
       sb.classList.toggle("on", on); return on;
     };
     paint();
-    sb.onclick = async () => {
-      const want = !paint();
+    // 도장 종류 고르는 작은 말풍선(버튼 위에 뜸). 이미 찍은 상태에서 누르면 바로 취소.
+    const pick = mk("div", "stpick");
+    pick.hidden = true;
+    const doStamp = async (want, kind) => {
       sb.disabled = true;
       try {
-        const r = await api("/api/stamp", { method: "POST", body: JSON.stringify({ id: e.id, on: want }) });
+        const r = await api("/api/stamp", { method: "POST", body: JSON.stringify({ id: e.id, on: want, kind }) });
         e.stamps = r.stamps;
         pg.querySelector(".stamps").replaceWith(stampRow(e, want ? myName : ""));
         paint();
         sb.disabled = false;
       } catch (x) { sb.textContent = "실패"; setTimeout(() => { sb.disabled = false; paint(); }, 1800); }
+    };
+    for (const [kind, label] of [["praise", "참 잘했어요"], ["pat", "토닥토닥"]]) {
+      const kb = mk("button", "ghost", label);
+      kb.onclick = (ev) => { ev.stopPropagation(); pick.hidden = true; doStamp(true, kind); };
+      pick.appendChild(kb);
+    }
+    foot.appendChild(pick);
+    sb.onclick = (ev) => {
+      ev.stopPropagation();
+      if (paint()) { closeStampPickers(); doStamp(false); return; }
+      const open = pick.hidden;
+      closeStampPickers();
+      pick.hidden = !open;
     };
     btns.appendChild(sb);
   }

@@ -630,8 +630,9 @@ async function listEntries(env, url, user) {
   return json({ entries, next: more && last ? last.date + ":" + last.id : null });
 }
 
-// 도장: 일기를 볼 수 있는 사람이 남의 일기에 하나씩 찍음. 모양(style 0~2)은 찍을 때 랜덤으로 정해짐
-const STAMP_STYLES = 23; // public/stamps/s0~s22.png 개수와 맞출 것 (index.html의 STAMP_COUNT도 같이)
+// 도장: 일기를 볼 수 있는 사람이 남의 일기에 하나씩 찍음. 종류는 찍는 사람이 고르고, 그 종류 안에서 모양은 랜덤.
+// 모양 번호 = public/stamps/s번호.png. praise(참 잘했어요) s0~s22, pat(토닥토닥) s23~s32. 늘릴 땐 PNG 추가 + 아래 범위 + index.html의 STAMP_COUNT/STAMP_PAT_FROM
+const STAMP_KINDS = { praise: [0, 23], pat: [23, 33] };
 async function attachStamps(env, entries) {
   for (const e of entries) e.stamps = [];
   if (!entries.length) return;
@@ -650,9 +651,11 @@ async function stampEntry(req, env, user) {
   if (!e) return json({ error: "볼 수 없는 일기야" }, 404);
   if (e.user_id === user.id) return json({ error: "내 일기엔 도장을 못 찍어" }, 400);
   if (b.on) {
-    // 이미 찍었으면 모양 유지 (INSERT OR IGNORE)
+    // 이미 찍었으면 모양 유지 (INSERT OR IGNORE). kind가 없거나 이상하면 예전처럼 참 잘했어요
+    const [from, to] = STAMP_KINDS[typeof b.kind === "string" ? b.kind : ""] || STAMP_KINDS.praise;
+    const style = from + Math.floor(Math.random() * (to - from));
     await env.DB.prepare("INSERT OR IGNORE INTO stamps (entry_id, giver_id, style, created) VALUES (?, ?, ?, ?)")
-      .bind(e.id, user.id, Math.floor(Math.random() * STAMP_STYLES), Math.floor(Date.now() / 1000)).run();
+      .bind(e.id, user.id, style, Math.floor(Date.now() / 1000)).run();
   } else {
     await env.DB.prepare("DELETE FROM stamps WHERE entry_id = ? AND giver_id = ?").bind(e.id, user.id).run();
   }
